@@ -112,3 +112,20 @@ test('configure saves private files, preserves other profiles and retains option
   assert.deepEqual(readFileSync(file), before);
   assert.deepEqual(readdirSync(dir), ['config.json']);
 });
+
+test('empty configure input leaves the config untouched and restricts the directory', { timeout: 7000 }, t => {
+  const { env, file, dir } = sandbox(t);
+  const fresh = run(env, [hook], '{}');
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.deepEqual(readdirSync(dir), []);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+
+  const configured = run(env, [hook], JSON.stringify(values('keyed', { MODEL_PROVIDER_API_KEY: fakeKey })));
+  assert.equal(configured.status, 0, configured.stderr);
+  const before = readFileSync(file);
+  chmodSync(dir, 0o755);
+  const existing = run(env, [hook], '{}');
+  assert.equal(existing.status, 0, existing.stderr);
+  assert.deepEqual(readFileSync(file), before);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+});

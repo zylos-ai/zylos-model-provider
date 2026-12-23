@@ -34,12 +34,15 @@ function updateConfig(config, values) {
   return updated;
 }
 
-function writeConfig(config) {
+function prepareDirectory() {
   mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   if ((statSync(DATA_DIR).mode & 0o077) !== 0) {
     chmodSync(DATA_DIR, 0o700);
     console.info('[configure] Restricted the component directory to mode 0700');
   }
+}
+
+function writeConfig(config) {
   const temporary = join(DATA_DIR, `config.${randomUUID()}.tmp`);
   const fd = openSync(temporary, 'wx', 0o600);
   try {
@@ -59,8 +62,15 @@ try {
   let input = '';
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) input += chunk;
-  writeConfig(updateConfig(readConfig(), JSON.parse(input)));
-  console.info('[configure] Saved provider configuration');
+  const values = JSON.parse(input);
+  if (isObject(values) && Object.keys(values).length === 0) {
+    prepareDirectory();
+  } else {
+    const config = updateConfig(readConfig(), values);
+    prepareDirectory();
+    writeConfig(config);
+    console.info('[configure] Saved provider configuration');
+  }
 } catch {
   console.error('[configure] Could not save provider configuration. Check the profile values and file permissions.');
   process.exitCode = 1;

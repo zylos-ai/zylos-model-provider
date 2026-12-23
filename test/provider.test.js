@@ -120,7 +120,10 @@ test('rejects unusable completions and invalid or absent usage', options, async 
     await errorResponse(await infer(url), 502, 'provider_error', true);
   }
   body = `<html>${probe}</html>`;
-  await errorResponse(await infer(url), 502, 'provider_error', true);
+  const malformed = await infer(url);
+  const { error } = await malformed.clone().json();
+  assert.match(error.message, /invalid JSON/i);
+  await errorResponse(malformed, 502, 'provider_error', true);
 });
 
 test('maps upstream HTTP statuses without relaying bodies or retrying', options, async t => {
@@ -176,7 +179,8 @@ test('distinguishes hard quota limits from rate limiting and forwards integer re
   value = '7';
   for (const [key, quotaCode] of [
     ['code', 'insufficient_quota'], ['type', 'credit_balance_exhausted'],
-    ['code', 'billing_hard_limit_reached'], ['type', 'usage_limit_reached'],
+    ['code', 'organization_spend_limit_exceeded'], ['type', 'project_spend_limit_exceeded'],
+    ['code', 'api_key_spend_limit_exceeded'], ['type', 'organization_usage_limit_exceeded'],
   ]) {
     body = JSON.stringify({ error: { [key]: quotaCode, message: probe } });
     const response = await infer(url);

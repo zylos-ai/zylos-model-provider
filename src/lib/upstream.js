@@ -29,8 +29,10 @@ const statusCodes = {
 const quotaCodes = new Set([
   'insufficient_quota',
   'credit_balance_exhausted',
-  'billing_hard_limit_reached',
-  'usage_limit_reached',
+  'organization_spend_limit_exceeded',
+  'project_spend_limit_exceeded',
+  'api_key_spend_limit_exceeded',
+  'organization_usage_limit_exceeded',
 ]);
 
 export class ProviderError extends Error {
@@ -149,6 +151,12 @@ export async function inferUpstream(profile, body, signal, observation) {
     if (status === 404) message = 'Upstream model or path was not found. Check the profile configuration';
     throw new ProviderError(code, message, status);
   }
-  const data = await readJson(response, signal);
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    signal.throwIfAborted();
+    throw new ProviderError('provider_error', 'Upstream returned invalid JSON', status);
+  }
   return resultFrom(data, profile, status);
 }
