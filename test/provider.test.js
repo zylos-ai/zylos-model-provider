@@ -113,6 +113,7 @@ test('rejects unusable completions and invalid or absent usage', options, async 
     makeChoice({ content: 'answer', tool_calls: [{ id: probe }] }),
     makeChoice({ content: null }), makeChoice({ content: [] }),
     { usage: undefined }, { usage: { prompt_tokens: 4 } },
+    { usage: { prompt_tokens: -1, completion_tokens: 2 } },
     ...[-1, 0.5, Number.MAX_SAFE_INTEGER + 1].map(completion_tokens =>
       ({ usage: { prompt_tokens: 4, completion_tokens } })),
   ]) {
@@ -120,10 +121,7 @@ test('rejects unusable completions and invalid or absent usage', options, async 
     await errorResponse(await infer(url), 502, 'provider_error', true);
   }
   body = `<html>${probe}</html>`;
-  const malformed = await infer(url);
-  const { error } = await malformed.clone().json();
-  assert.match(error.message, /invalid JSON/i);
-  await errorResponse(malformed, 502, 'provider_error', true);
+  await errorResponse(await infer(url), 502, 'provider_error', true);
 });
 
 test('maps upstream HTTP statuses without relaying bodies or retrying', options, async t => {

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createProvider } from '../src/index.js';
+import { collectProfiles } from '../src/lib/config.js';
 import { bind, errorResponse, fakeKey, infer, profile } from './helpers/http.js';
 
 const hook = fileURLToPath(new URL('../hooks/configure.js', import.meta.url));
@@ -43,8 +44,6 @@ test('publishes only valid profiles and serves an empty discovery when none are 
     profile('http://192.0.2.10', { name: 'unsafe' }),
     profile('http://127.0.0.1', { name: 'json', json_mode: 'true' }),
     profile('http://127.0.0.1', { name: 'tokens', max_tokens_param: 'other' }),
-    profile('http://127.0.0.1', { name: 'duplicate' }),
-    profile('http://127.0.0.1', { name: 'duplicate' }),
     profile('http://127.0.0.1', { name: '' }),
     profile('http://127.0.0.1', { name: 'with query', base_url: 'http://localhost/v1?' }),
     profile('http://127.0.0.1', { name: 'with credentials', base_url: 'http://user:pass@localhost/v1' }),
@@ -53,9 +52,9 @@ test('publishes only valid profiles and serves an empty discovery when none are 
   const url = await bind(t, createProvider({ profiles: [localhost, ...invalid] }));
   const response = await fetch(`${url}/v1/info`);
   assert.deepEqual((await response.json()).infer.profiles, [
-    { name: 'test', vision: true }, { name: 'duplicate', vision: true },
+    { name: 'test', vision: true },
   ]);
-  const empty = await bind(t, createProvider({ profiles: invalid.filter(item => item.name !== 'duplicate') }));
+  const empty = await bind(t, createProvider({ profiles: invalid }));
   const info = await fetch(`${empty}/v1/info`);
   assert.deepEqual((await info.json()).infer.profiles, []);
   await errorResponse(await infer(empty), 503, 'provider_not_configured', false);
@@ -128,4 +127,44 @@ test('empty configure input leaves the config untouched and restricts the direct
   assert.equal(existing.status, 0, existing.stderr);
   assert.deepEqual(readFileSync(file), before);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
+});
+
+test('keeps the first duplicate profile and reports the later duplicate', { timeout: 7000 }, async t => {
+  const config = { profiles: [
+    profile('http://127.0.0.1', { model: 'first', vision: true }),
+    profile('http://127.0.0.1', { model: 'second', vision: false }),
+  ] };
+  const warnings = [];
+  const profiles = collectProfiles(config, message => warnings.push(message));
+  assert.equal(profiles.size, 1);
+  assert.equal(profiles.get('test').model, 'first');
+  assert.equal(warnings.length, 1);
+
+  const url = await bind(t, createProvider(config));
+  const response = await fetch(`${url}/v1/info`);
+  assert.deepEqual((await response.json()).infer.profiles, [{ name: 'test', vision: true }]);
+});
+
+test('rejects profiles with spaces or non-ASCII characters in API keys', { timeout: 7000 }, async t => {
+  const profiles = [
+    profile('http://127.0.0.1', { name: 'space', api_key: 'sk a' }),
+    profile('http://127.0.0.1', { name: 'non-ascii', api_key: 'sk-é' }),
+  ];
+  const url = await bind(t, createProvider({ profiles }));
+  const response = await fetch(`${url}/v1/info`);
+  assert.deepEqual((await response.json()).infer.profiles, []);
+});
+
+test('rejects an update when another profile makes the full configuration invalid', { timeout: 7000 }, t => {
+  const { env, file, dir } = sandbox(t);
+  const configured = run(env, [hook], JSON.stringify(values('keyed')));
+  assert.equal(configured.status, 0, configured.stderr);
+  const config = JSON.parse(readFileSync(file));
+  config.profiles.push(profile('http://127.0.0.1', { name: 'other', vision: 'invalid' }));
+  writeFileSync(file, JSON.stringify(config));
+  const before = readFileSync(file);
+  const rejected = run(env, [hook], JSON.stringify(values('keyed', { MODEL_PROVIDER_MODEL: 'new-model' })));
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.deepEqual(readFileSync(file), before);
+  assert.deepEqual(readdirSync(dir), ['config.json']);
 });

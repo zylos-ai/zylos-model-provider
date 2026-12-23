@@ -25,18 +25,19 @@ test('rejects expired, invalid and missing deadlines before contacting upstream'
 });
 
 test('aborts before headers at the fallback timeout and during the body at the deadline', options, async t => {
-  for (const phase of ['headers', 'body']) {
+  for (const phase of ['headers', 'body', 'rate-limited body']) {
     await t.test(phase, async st => {
       const closed = Promise.withResolvers();
       const target = await upstream(st, (_req, res) => {
         res.once('close', closed.resolve);
-        if (phase === 'body') {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.write('{"choices":');
+        if (phase !== 'headers') {
+          const rateLimited = phase === 'rate-limited body';
+          res.writeHead(rateLimited ? 429 : 200, { 'Content-Type': 'application/json' });
+          res.write(rateLimited ? '{"error":' : '{"choices":');
         }
       });
       const url = await bind(st, createProvider({ profiles: [profile(target.url)] }));
-      const request = phase === 'body'
+      const request = phase !== 'headers'
         ? { ...input, deadline_ms: Date.now() + 200 }
         : { ...input, timeout_ms: 200 };
       const started = performance.now();
@@ -72,4 +73,14 @@ test('caps both deadline and fallback timer budgets at sixty seconds', () => {
   assert.equal(remainingBudget({ deadline_ms: 125_000, timeout_ms: 10 }, 5000), 60_000);
   assert.equal(remainingBudget({ timeout_ms: 120_000 }, 5000), 60_000);
   assert.equal(remainingBudget({ deadline_ms: 5050, timeout_ms: 1000 }, 5000), 50);
+});
+
+test('rejects a deadline at or before the current time', () => {
+  const now = 5000;
+  for (const deadline_ms of [now, now - 1]) {
+    assert.throws(() => remainingBudget({ deadline_ms, timeout_ms: 1000 }, now), {
+      code: 'provider_timeout',
+      status: 504,
+    });
+  }
 });
