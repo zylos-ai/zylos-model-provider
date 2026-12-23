@@ -6,7 +6,7 @@ type: provider
 
 provides:
   protocol: 1
-  target: 127.0.0.1:3111
+  target: 127.0.0.1:3113
   capabilities: [infer]
 
 lifecycle:
@@ -46,7 +46,7 @@ config:
 Use Node.js 22.21.0 or newer and a Core release whose inference discovery accepts
 provider profiles with only `name` and `vision`. Install on the host with
 `zylos add https://github.com/zylos-ai/zylos-model-provider`. The service listens
-on `127.0.0.1:3111`. Use Core's inference API for normal calls so Core applies
+on `127.0.0.1:3113`. Use Core's inference API for normal calls so Core applies
 caller permissions and quotas.
 
 Installation collects the profile name, upstream base URL, upstream model ID,

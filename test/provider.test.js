@@ -4,7 +4,7 @@
 // ephemeral loopback port and every profile uses a fake upstream and key.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProvider } from '../src/index.js';
+import { createProvider } from '../src/provider.js';
 import { bind, errorResponse, fakeKey, infer, input, probe, profile, success, upstream } from './helpers/http.js';
 
 const options = { timeout: 7000 };

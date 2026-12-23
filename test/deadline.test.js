@@ -3,7 +3,7 @@
 // use ephemeral loopback ports and require no installed Core or credentials.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProvider } from '../src/index.js';
+import { createProvider } from '../src/provider.js';
 import { remainingBudget } from '../src/lib/upstream.js';
 import { bind, errorResponse, infer, input, profile, upstream } from './helpers/http.js';
 

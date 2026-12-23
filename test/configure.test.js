@@ -1,7 +1,7 @@
 // Covers configuration changes through the actual configure hook and
 // startup/discovery behavior. Run for config, hook or startup changes.
 // Child processes use an isolated HOME and ZYLOS_DIR and cannot bind a
-// provider port in the disabled case. No PM2, Core or external service runs.
+// provider port in the entrypoint cases. No PM2, Core or external service runs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { createProvider } from '../src/index.js';
+import { createProvider } from '../src/provider.js';
 import { collectProfiles } from '../src/lib/config.js';
 import { bind, errorResponse, fakeKey, infer, profile } from './helpers/http.js';
 
@@ -17,6 +17,7 @@ const hook = fileURLToPath(new URL('../hooks/configure.js', import.meta.url));
 const entry = fileURLToPath(new URL('../src/index.js', import.meta.url));
 const observer = fileURLToPath(new URL('./fixtures/observe-config-open.js', import.meta.url));
 const rejectListen = fileURLToPath(new URL('./fixtures/reject-listen.js', import.meta.url));
+const importEntry = fileURLToPath(new URL('./fixtures/import-entry.js', import.meta.url));
 
 function sandbox(t) {
   const root = mkdtempSync(join(tmpdir(), 'provider-'));
@@ -67,6 +68,15 @@ test('a disabled provider exits successfully without listening', { timeout: 7000
   writeFileSync(file, JSON.stringify({ enabled: false, profiles: [profile('http://127.0.0.1')] }));
   const stopped = run(env, ['--import', rejectListen, entry]);
   assert.equal(stopped.status, 0, stopped.stderr || stopped.error?.message);
+});
+
+test('an enabled provider starts when the entrypoint is imported', { timeout: 7000 }, t => {
+  const { env } = sandbox(t);
+  const configured = run(env, [hook], JSON.stringify(values('test')));
+  assert.equal(configured.status, 0, configured.stderr);
+  const started = run(env, ['--import', rejectListen, importEntry, entry]);
+  assert.equal(started.status, 1, started.stderr || started.error?.message);
+  assert.match(started.stderr, /The provider attempted to listen/);
 });
 
 test('configure saves private files, preserves other profiles and retains optional values on update', { timeout: 7000 }, t => {
