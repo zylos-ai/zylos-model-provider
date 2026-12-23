@@ -89,14 +89,25 @@ test('returns empty or truncated text and falls back to the configured model', o
   let body;
   const target = await upstream(t, (_req, res) => res.end(JSON.stringify(body)));
   const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
-  for (const [model, content, reason] of [[undefined, '', 'stop'], [73, 'partial', 'length']]) {
+  for (const [model, content, reason] of [
+    [undefined, '', 'stop'], [73, 'partial', 'length'],
+    ['returned-model', null, 'length'], ['returned-model', undefined, 'length'],
+  ]) {
     body = { ...success, model, choices: [{ message: { content }, finish_reason: reason }] };
     const response = await infer(url);
     assert.equal(response.status, 200);
-    const { text, backend } = await response.json();
-    assert.equal(text, content);
-    assert.equal(backend, 'configured-model');
+    const { text, backend, usage } = await response.json();
+    assert.equal(text, content ?? '');
+    assert.equal(backend, typeof model === 'string' ? model : 'configured-model');
+    assert.deepEqual(usage, { input_tokens: 4, output_tokens: 2 });
   }
+});
+
+test('rejects null text when the upstream finishes normally', options, async t => {
+  const body = { ...success, choices: [{ message: { content: null }, finish_reason: 'stop' }] };
+  const target = await upstream(t, (_req, res) => res.end(JSON.stringify(body)));
+  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  await errorResponse(await infer(url), 502, 'provider_error', true);
 });
 
 test('rejects unusable completions and invalid or absent usage', options, async t => {
@@ -111,7 +122,7 @@ test('rejects unusable completions and invalid or absent usage', options, async 
     makeChoice({ content: 'answer' }, 'tool_calls'),
     makeChoice({ content: 'answer' }, 'function_call'),
     makeChoice({ content: 'answer', tool_calls: [{ id: probe }] }),
-    makeChoice({ content: null }), makeChoice({ content: [] }),
+    makeChoice({ content: [] }), makeChoice({ content: [] }, 'length'),
     { usage: undefined }, { usage: { prompt_tokens: 4 } },
     { usage: { prompt_tokens: -1, completion_tokens: 2 } },
     ...[-1, 0.5, Number.MAX_SAFE_INTEGER + 1].map(completion_tokens =>

@@ -90,6 +90,7 @@ A token cap uses `max_tokens` by default. Choose
 `"max_tokens_param": "max_completion_tokens"` for a model that requires it,
 such as OpenAI o-series models. That limit can include both visible output and
 reasoning tokens. An upstream `length` finish can return truncated text.
+A reasoning model may spend the entire limit on reasoning, leaving `text` as an empty string.
 
 Invalid profiles are skipped. With zero valid profiles, discovery shows this
 provider as available with no profiles. Core returns `profile_not_found` for

@@ -103,13 +103,15 @@ function resultFrom(data, profile, status) {
   if (reason === 'tool_calls' || reason === 'function_call' || message?.tool_calls?.length > 0) {
     fail('Upstream returned a tool call');
   }
-  if (typeof message?.content !== 'string') fail('Upstream returned no text');
+  const content = message?.content;
+  const text = reason === 'length' && content == null ? '' : content;
+  if (typeof text !== 'string') fail('Upstream returned no text');
   const { prompt_tokens: input, completion_tokens: output } = data.usage ?? {};
   if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0) {
     fail('Upstream returned invalid token usage');
   }
   const backend = typeof data.model === 'string' && data.model.length > 0 ? data.model : profile.model;
-  return { ok: true, text: message.content, backend, usage: { input_tokens: input, output_tokens: output } };
+  return { ok: true, text, backend, usage: { input_tokens: input, output_tokens: output } };
 }
 
 async function readJson(response, signal) {
