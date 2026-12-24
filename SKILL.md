@@ -92,8 +92,18 @@ such as OpenAI o-series models. That limit can include both visible output and
 reasoning tokens. An upstream `length` finish can return truncated text.
 A reasoning model may spend the entire limit on reasoning, leaving `text` as an empty string.
 
-Invalid profiles are skipped. With zero valid profiles, discovery shows this
-provider as available with no profiles. Core returns `profile_not_found` for
-unknown profiles across providers, and direct inference against this component
-returns `provider_not_configured`. With `enabled: false`, the process exits
-without listening and Core reports the provider as unavailable.
+Each entry's `name` is the model ID callers select in Core. The entry's
+`model` is the upstream model ID sent to the completion endpoint.
+
+In Core discovery, select a model from the `model-provider` provider. For
+example, send this body to `POST /api/capabilities/v1/infer`:
+
+```json
+{"provider":"model-provider","model":"fast-vision","messages":[{"role":"user","content":"Summarize this."}]}
+```
+
+Core returns `model_not_found` for unknown model IDs. With zero valid
+profiles, discovery marks the provider unavailable with reason `no_models`.
+Direct inference against this component returns `provider_not_configured` in
+that case. With `enabled: false`, the process exits without listening and
+Core reports the provider as unavailable.
