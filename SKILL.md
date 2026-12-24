@@ -43,7 +43,7 @@ config:
 
 # Model provider
 
-Use Node.js 22.21.0 or newer and Core 1.2.2-beta.3 or newer. Install on
+Use Node.js 22.21.0 or newer and Core 1.3.0-beta.1 or newer. Install on
 the host with
 `zylos add https://github.com/zylos-ai/zylos-model-provider`. The service listens
 on `127.0.0.1:3113`. Use Core's inference API for normal calls so Core applies
@@ -102,6 +102,7 @@ example, send this body to `POST /api/capabilities/v1/infer`:
 {"provider":"model-provider","model":"fast-vision","messages":[{"role":"user","content":"Summarize this."}]}
 ```
 
+Invalid profiles are skipped with a warning in the service log.
 Core returns `model_not_found` for unknown model IDs. With zero valid
 profiles, discovery marks the provider unavailable with reason `no_models`.
 Direct inference against this component returns `provider_not_configured` in
