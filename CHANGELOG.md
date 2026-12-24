@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
 ### Changed
 
 - Document Core inference selection using `provider` and `model`.
