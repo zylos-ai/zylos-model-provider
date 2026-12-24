@@ -1,0 +1,16 @@
+# Changelog
+
+## [Unreleased]
+
+### Fixed
+
+- Start the provider when its entrypoint is imported by a process manager.
+- Use loopback port 3113 to avoid the speech provider port conflict.
+
+## [0.1.0] - 2026-12-23
+
+### Added
+
+- Serve text and vision inference through the Core provider protocol.
+- Configure per-profile upstream authentication, JSON mode and token limits.
+- Validate upstream usage and map failures to provider protocol errors.
