@@ -5,7 +5,7 @@
 ### Changed
 
 - Document Core inference selection using `provider` and `model`.
-  The documented API requires Core 1.3.0-beta.1 or newer.
+  The documented API requires Core 1.3.0 or newer.
 
 ## [0.1.0] - 2026-12-24
 
