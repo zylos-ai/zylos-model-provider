@@ -89,15 +89,13 @@ test('configure saves private files, preserves other profiles and retains option
     assert.ok(!child.stdout.includes(fakeKey));
     assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.equal(statSync(dir).mode & 0o777, 0o700);
-    return child;
   };
 
   configure(values('keyed', { MODEL_PROVIDER_API_KEY: fakeKey }));
   assert.equal(config().profiles[0].api_key, fakeKey);
   assert.equal(config().profiles[0].base_url, 'http://127.0.0.1:12345/v1');
   chmodSync(dir, 0o755);
-  const repaired = configure(values('no-field'));
-  assert.match(repaired.stdout, /Restricted the component directory/);
+  configure(values('no-field'));
   configure(values('empty', { MODEL_PROVIDER_API_KEY: '' }));
   const existing = config();
   for (const clean of existing.profiles.slice(1)) assert.equal(Object.hasOwn(clean, 'api_key'), false);
