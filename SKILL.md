@@ -43,8 +43,8 @@ config:
 
 # Model provider
 
-Use Node.js 22.21.0 or newer and a Core release whose inference discovery accepts
-provider profiles with only `name` and `vision`. Install on the host with
+Use Node.js 22.21.0 or newer and Core 1.2.2-beta.3 or newer. Install on
+the host with
 `zylos add https://github.com/zylos-ai/zylos-model-provider`. The service listens
 on `127.0.0.1:3113`. Use Core's inference API for normal calls so Core applies
 caller permissions and quotas.
