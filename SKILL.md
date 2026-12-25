@@ -95,7 +95,11 @@ Common values include `none`, `minimal`, `low`, `medium`, `high`, and
 `xhigh`. Supported values vary by model and gateway. For example,
 `gpt-6.1-terra` rejects `minimal` on the tested gateway, and some models
 reject `none`. The component checks the format (1–32 lowercase ASCII
-letters, digits, hyphens, or underscores). Upstreams can silently ignore
+letters, digits, hyphens, or underscores). Run an inference after setting
+the value to check whether the model accepts it. Upstream HTTP 400 or 422
+returns `invalid_request`.
+
+Upstreams can silently ignore
 the field and gateways can lower the requested effort. The component
 cannot detect either case. To check the effect, compare latency or output
 token counts before and after setting the value, or check the gateway's
