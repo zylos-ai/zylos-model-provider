@@ -11,13 +11,23 @@ export const CONFIG_PATH = join(DATA_DIR, 'config.json');
 export const BACKUP_PATH = join(DATA_DIR, 'config.v1.bak.json');
 const emptyConfig = () => ({ version: 2, enabled: true, endpoints: [] });
 
-export function readConfig() {
+function parseConfigJson(source, message) {
   try {
-    return JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
+    return JSON.parse(source);
+  } catch {
+    throw new Error(message);
+  }
+}
+
+export function readConfig() {
+  let source;
+  try {
+    source = readFileSync(CONFIG_PATH, 'utf8');
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return { enabled: true, profiles: [] };
+    return emptyConfig();
   }
+  return parseConfigJson(source, 'Configuration file is not valid JSON');
 }
 
 export function isObject(value) {
@@ -261,7 +271,7 @@ export function writeConfig(config, path = CONFIG_PATH) {
 }
 
 // Mutating callers hold the configuration lock across the read, backup and write.
-export function migrateConfigFile() {
+export function migrateConfigFile(replacement) {
   let source;
   try {
     source = readFileSync(CONFIG_PATH);
@@ -269,7 +279,7 @@ export function migrateConfigFile() {
     if (error.code === 'ENOENT') return null;
     throw error;
   }
-  const raw = JSON.parse(source);
+  const raw = parseConfigJson(source, 'Configuration file is not valid JSON');
   if (raw?.version === 2) return null;
 
   const converted = convertLegacyConfig(raw);
@@ -283,7 +293,8 @@ export function migrateConfigFile() {
     if (!backup.isFile() || (backup.mode & 0o777) !== 0o600) {
       throw new Error('Existing configuration backup is not a private regular file');
     }
-    convertLegacyConfig(JSON.parse(readFileSync(BACKUP_PATH, 'utf8')));
+    const backupSource = readFileSync(BACKUP_PATH, 'utf8');
+    convertLegacyConfig(parseConfigJson(backupSource, 'Configuration backup is not valid JSON'));
   }
   if (backupFd !== undefined) {
     try {
@@ -297,6 +308,8 @@ export function migrateConfigFile() {
       throw error;
     }
   }
-  writeConfig(converted.config);
+  const target = replacement ?? converted.config;
+  for (const endpoint of target.endpoints) endpoint.rev ??= randomUUID();
+  writeConfig(target);
   return converted;
 }

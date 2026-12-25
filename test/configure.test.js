@@ -3,15 +3,15 @@
 // Child processes use an isolated HOME and ZYLOS_DIR and cannot bind a
 // provider port in the entrypoint cases. No PM2, Core or external service runs.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createProvider } from '../src/provider.js';
 import { collectProfiles, convertLegacyConfig, validateConfig } from '../src/lib/config.js';
-import { bind, errorResponse, fakeKey, infer, profile } from './helpers/http.js';
+import { bind, errorResponse, fakeKey, infer, profile, upstream } from './helpers/http.js';
 
 const hook = fileURLToPath(new URL('../hooks/configure.js', import.meta.url));
 const entry = fileURLToPath(new URL('../src/index.js', import.meta.url));
@@ -32,10 +32,8 @@ function run(env, args, input) {
 
 function values(name, extra = {}) {
   return {
-    MODEL_PROVIDER_PROFILE: name,
+    MODEL_PROVIDER_ENDPOINT: name,
     MODEL_PROVIDER_BASE_URL: 'http://127.0.0.1:12345/v1/',
-    MODEL_PROVIDER_MODEL: 'configured-model',
-    MODEL_PROVIDER_VISION: 'true',
     ...extra,
   };
 }
@@ -79,45 +77,57 @@ test('an enabled provider starts when the entrypoint is imported', { timeout: 70
   assert.match(started.stderr, /The provider attempted to listen/);
 });
 
-test('configure saves private files, preserves other profiles and retains optional values on update', { timeout: 7000 }, t => {
+test('configure saves a private endpoint even if model listing fails', { timeout: 7000 }, async t => {
   const { env, file, dir } = sandbox(t);
-  const config = () => JSON.parse(readFileSync(file));
-  const configure = object => {
-    const child = run(env, ['--import', observer, hook], JSON.stringify(object));
-    assert.equal(child.status, 0, child.stderr || child.error?.message);
-    assert.match(child.stdout, /Temporary configuration mode: 600/);
-    assert.ok(!child.stdout.includes(fakeKey));
-    assert.equal(statSync(file).mode & 0o777, 0o600);
-    assert.equal(statSync(dir).mode & 0o777, 0o700);
-  };
-
-  configure(values('keyed', { MODEL_PROVIDER_API_KEY: fakeKey }));
-  assert.equal(config().profiles[0].api_key, fakeKey);
-  assert.equal(config().profiles[0].base_url, 'http://127.0.0.1:12345/v1');
+  const target = await upstream(t, (_req, res) => { res.statusCode = 404; res.end(); });
+  const configure = object => new Promise(resolve => {
+    const child = spawn(process.execPath, ['--import', observer, hook], { env });
+    t.after(() => child.kill());
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    child.on('close', status => resolve({ status, stdout, stderr }));
+    child.stdin.end(JSON.stringify({ MODEL_PROVIDER_BASE_URL: target.url + '/v1', ...object }));
+  });
+  mkdirSync(dir, { recursive: true });
   chmodSync(dir, 0o755);
-  configure(values('no-field'));
-  configure(values('empty', { MODEL_PROVIDER_API_KEY: '' }));
-  const existing = config();
-  for (const clean of existing.profiles.slice(1)) assert.equal(Object.hasOwn(clean, 'api_key'), false);
-
-  existing.profiles[0].json_mode = true;
-  existing.profiles[0].max_tokens_param = 'max_completion_tokens';
-  writeFileSync(file, JSON.stringify(existing));
-  configure(values('keyed', { MODEL_PROVIDER_MODEL: 'new-model' }));
-  configure(values('keyed', { MODEL_PROVIDER_MODEL: 'latest-model', MODEL_PROVIDER_API_KEY: '' }));
-  const updated = config().profiles;
-  assert.equal(updated[0].api_key, fakeKey);
-  assert.equal(updated[0].model, 'latest-model');
-  assert.equal(updated[0].json_mode, true);
-  assert.equal(updated[0].max_tokens_param, 'max_completion_tokens');
-  assert.deepEqual(updated.slice(1), existing.profiles.slice(1));
-
-  const before = readFileSync(file);
-  const rejected = run(env, [hook], JSON.stringify(values('keyed', { MODEL_PROVIDER_BASE_URL: 'http://192.0.2.1/v1' })));
-  assert.equal(rejected.status, 1);
-  assert.ok(!rejected.stderr.includes(fakeKey));
-  assert.deepEqual(readFileSync(file), before);
+  const configured = await configure({ MODEL_PROVIDER_ENDPOINT: 'keyed', MODEL_PROVIDER_API_KEY: fakeKey });
+  assert.equal(configured.status, 0, configured.stderr);
+  assert.match(configured.stdout, /Temporary configuration mode: 600/);
+  assert.match(configured.stderr, /Run models refresh/);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assert.ok(!(configured.stdout + configured.stderr).includes(fakeKey));
+  const blank = await configure({ MODEL_PROVIDER_ENDPOINT: 'unkeyed', MODEL_PROVIDER_API_KEY: '' });
+  assert.equal(blank.status, 0, blank.stderr);
+  const config = JSON.parse(readFileSync(file));
+  assert.deepEqual(config.endpoints.map(({ id, base_url, api_key, models }) => ({ id, base_url, api_key, models })), [
+    { id: 'keyed', base_url: target.url + '/v1', api_key: fakeKey, models: {} },
+    { id: 'unkeyed', base_url: target.url + '/v1', api_key: undefined, models: {} },
+  ]);
+  assert.deepEqual(target.calls.map(call => call.headers.authorization), [`Bearer ${fakeKey}`, undefined]);
   assert.deepEqual(readdirSync(dir), ['config.json']);
+});
+
+test('configure explains known input errors without echoing the input', { timeout: 7000 }, t => {
+  const { env, file, dir } = sandbox(t);
+  const existing = { version: 2, endpoints: [{
+    id: 'keyed', base_url: 'http://127.0.0.1/v1', models: {},
+  }] };
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, JSON.stringify(existing));
+  for (const [input, hint] of [
+    [JSON.stringify(values('keyed', { MODEL_PROVIDER_API_KEY: fakeKey })), /Use endpoint update/],
+    [JSON.stringify(values('new', { MODEL_PROVIDER_API_KEY: fakeKey + ' ' })), /Invalid API key/],
+    [`{"MODEL_PROVIDER_API_KEY":"${fakeKey}" invalid}`, /Could not save provider configuration/],
+  ]) {
+    const result = run(env, [hook], input);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, hint);
+    assert.ok(!(result.stdout + result.stderr).includes(fakeKey));
+  }
+  assert.deepEqual(JSON.parse(readFileSync(file)), existing);
 });
 
 test('empty configure input leaves the config untouched and restricts the directory', { timeout: 7000 }, t => {
@@ -157,18 +167,4 @@ test('rejects profiles with spaces or non-ASCII characters in API keys', { timeo
   const url = await bind(t, createProvider(() => validateConfig(convertLegacyConfig({ profiles }).config)));
   const response = await fetch(`${url}/v1/info`);
   assert.deepEqual((await response.json()).infer.profiles, []);
-});
-
-test('rejects an update when another profile makes the full configuration invalid', { timeout: 7000 }, t => {
-  const { env, file, dir } = sandbox(t);
-  const configured = run(env, [hook], JSON.stringify(values('keyed')));
-  assert.equal(configured.status, 0, configured.stderr);
-  const config = JSON.parse(readFileSync(file));
-  config.profiles.push(profile('http://127.0.0.1', { name: 'other', vision: 'invalid' }));
-  writeFileSync(file, JSON.stringify(config));
-  const before = readFileSync(file);
-  const rejected = run(env, [hook], JSON.stringify(values('keyed', { MODEL_PROVIDER_MODEL: 'new-model' })));
-  assert.equal(rejected.status, 1, rejected.stderr);
-  assert.deepEqual(readFileSync(file), before);
-  assert.deepEqual(readdirSync(dir), ['config.json']);
 });

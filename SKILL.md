@@ -1,7 +1,7 @@
 ---
 name: model-provider
 version: 0.1.1
-description: Serve Core inference through an OpenAI-compatible chat completions endpoint. Use to configure text or vision inference profiles and diagnose profile discovery.
+description: Serve Core inference through an OpenAI-compatible chat completions endpoint. Use to manage upstream endpoints and enable text or vision models for Core.
 type: provider
 
 provides:
@@ -19,8 +19,11 @@ lifecycle:
   hooks:
     configure: hooks/configure.js
     post-install: hooks/post-install.js
+    post-upgrade: hooks/post-upgrade.js
   preserve:
     - config.json
+    - config.v1.bak.json
+    - models-cache.json
 
 upgrade:
   repo: github:zylos-ai/zylos-model-provider
@@ -28,83 +31,91 @@ upgrade:
 
 config:
   required:
-    - name: MODEL_PROVIDER_PROFILE
-      description: Inference profile name, such as fast-vision
+    - name: MODEL_PROVIDER_ENDPOINT
+      description: Upstream endpoint ID, such as openrouter
     - name: MODEL_PROVIDER_BASE_URL
       description: Upstream API base URL, including the version prefix if applicable
-    - name: MODEL_PROVIDER_MODEL
-      description: Upstream model ID
     - name: MODEL_PROVIDER_API_KEY
       description: Upstream API key. Leave blank for an upstream that needs no authentication.
       sensitive: true
-    - name: MODEL_PROVIDER_VISION
-      description: Whether the upstream model accepts images, true or false
 ---
 
 # Model provider
 
-Use Node.js 22.21.0 or newer and Core 1.3.0 or newer. Install on
-the host with
-`zylos add https://github.com/zylos-ai/zylos-model-provider`. The service listens
-on `127.0.0.1:3113`. Use Core's inference API for normal calls so Core applies
-caller permissions and quotas.
+Use Node.js 22.21.0 or newer. Install this host component with
+`zylos add https://github.com/zylos-ai/zylos-model-provider`. Installation collects
+an endpoint ID, the upstream base URL, and an API key that may be left blank.
+The endpoint ID uses 1–32 lowercase letters, digits, or hyphens. Authenticated
+upstreams require HTTPS or loopback HTTP. Use a one-time Pages form for key handoff.
 
-Installation collects the profile name, upstream base URL, upstream model ID,
-optional API key, and vision capability. Use a one-time Pages form for key
-handoff. Leave the key blank for a new unauthenticated profile. When
-reconfiguring a matching name, a blank key preserves its existing value.
+The installer attempts to fetch the endpoint's model list. If the upstream list
+is unavailable, installation still succeeds. Run `models refresh` to try again.
+The provider appears as `no_models` in Core until you enable a model.
 
-The service reads `~/zylos/components/model-provider/config.json` on startup.
-Add profiles by editing the `profiles` array. To remove an existing key, delete
-the profile's `api_key` property. Keep the file at mode 0600. Keyed profiles
-require HTTPS or an HTTP loopback address. Reload config with
-`pm2 restart zylos-model-provider`. Core may cache discovery for up to 60 seconds.
+## Manage endpoints and models
+
+Run `node scripts/admin.js` from the installed skill directory. Every subcommand
+accepts `--json`. Use the management commands to change configuration.
+
+| Command | Behavior |
+| --- | --- |
+| `endpoint list` | Show endpoints, whether they have a key, and cache and model counts. |
+| `endpoint add <id> --base-url <url> [--api-key-stdin]` | Save an endpoint and refresh its model list. |
+| `endpoint update <id> [--base-url <url>] [--api-key-stdin or --keep-api-key or --clear-api-key]` | Change an address or key and refresh its list. For a keyed endpoint, changing the protocol, host, or port requires one of the three key options. |
+| `endpoint remove <id>` | Remove the endpoint and its model settings. Ask the user before removing an endpoint. |
+| `models refresh [<endpoint>]` | Fetch the upstream model list again for one endpoint or all endpoints. |
+| `models list [<endpoint>] [--enabled] [--search <text>]` | Show cached and configured models with their enabled and upstream listing status. |
+| `models enable <endpoint>/<upstream model ID> [--unlisted]` | Enable a model. Use `--unlisted` for a known model absent from the current cache. |
+| `models set <endpoint>/<upstream model ID>` | Set model capabilities while preserving the enabled state. |
+| `models disable <endpoint>/<upstream model ID>` | Stop serving the model and retain its capability settings. |
+
+Pass new keys through stdin with `--api-key-stdin`. An endpoint may share its key
+across multiple models. Refreshing the model list leaves enabled models active
+even if the upstream stops listing them.
+
+Pass `true` or `false` to `--vision` and `--json-mode`. Pass `max_tokens`
+or `max_completion_tokens` to `--max-tokens-param`. These options are available
+on `models enable` and `models set`. Confirm model capabilities before enabling them. Vision and JSON
+mode default to false. Enable JSON mode after verifying that the upstream
+accepts `response_format: {"type":"json_object"}`. Core parses the text for JSON
+requests in both cases. Ask for a JSON object in the prompt. The token cap uses
+`max_tokens` by default. Some models require `max_completion_tokens` and count
+reasoning tokens toward the cap. A `length` finish can return truncated text or
+an empty string after the model spends the full limit on reasoning.
+
+If a killed management command's process ID was reused, later commands can
+report `Timed out waiting for the configuration lock`. Confirm that no
+management command is running, then remove `config.lock` from the component data
+directory.
+
+## Call models through Core
+
+The component reloads its configuration between requests. Allow up to 60 seconds
+for Core to discover newly enabled models or updated vision capabilities. A
+disabled model stops accepting inference immediately.
+
+For Core versions that accept `provider` and `model`, send a request such as:
 
 ```json
-{
-  "enabled": true,
-  "profiles": [
-    {
-      "name": "local",
-      "base_url": "http://127.0.0.1:11434/v1",
-      "model": "local-model",
-      "vision": false
-    },
-    {
-      "name": "fast-vision",
-      "base_url": "http://127.0.0.1:8000/v1",
-      "model": "vision-model",
-      "vision": true,
-      "json_mode": true,
-      "max_tokens_param": "max_tokens"
-    }
-  ]
-}
+{"provider":"model-provider","model":"openrouter/google/gemini-2.5-flash","messages":[{"role":"user","content":"Summarize this."}]}
 ```
 
-Enable `json_mode` after verifying that the upstream accepts
-`response_format: {"type":"json_object"}`. The default omits the upstream field.
-Core parses the text for JSON requests in both cases. Callers must explicitly
-request a JSON object in their prompt. The provider forwards their wording.
-A token cap uses `max_tokens` by default. Choose
-`"max_tokens_param": "max_completion_tokens"` for a model that requires it,
-such as OpenAI o-series models. That limit can include both visible output and
-reasoning tokens. An upstream `length` finish can return truncated text.
-A reasoning model may spend the entire limit on reasoning, leaving `text` as an empty string.
+Core 1.2.2 accepts the same qualified name in its `profile` field. The
+component sends the full upstream model ID after the first slash. Requests for
+unavailable models return `profile_not_found` from the component.
 
-Each entry's `name` is the model ID callers select in Core. The entry's
-`model` is the upstream model ID sent to the completion endpoint.
+## Upgrade from legacy profiles
 
-In Core discovery, select a model from the `model-provider` provider. For
-example, send this body to `POST /api/capabilities/v1/infer`:
+The upgrade maps each valid legacy profile to a qualified model ID and prints
+the old and new names. Update every caller to the new model name. Calls using
+old names fail between the upgrade and the caller update. Rollback requires
+restoring the private `config.v1.bak.json` as `config.json` and reinstalling
+version 0.1.0. The data directory and configuration files must remain private
+because they contain upstream credentials.
 
-```json
-{"provider":"model-provider","model":"fast-vision","messages":[{"role":"user","content":"Summarize this."}]}
-```
-
-Invalid profiles are skipped with a warning in the service log.
-Core returns `model_not_found` for unknown model IDs. With zero valid
-profiles, discovery marks the provider unavailable with reason `no_models`.
-Direct inference against this component returns `provider_not_configured` in
-that case. With `enabled: false`, the process exits without listening and
-Core reports the provider as unavailable.
+If Core reports that an upgrade failed and rolled back the component, run
+`zylos list` to check the installed version. If Core rolled back to `0.1.0`
+and `config.json` contains `"version": 2`, save a separate copy of the
+current `config.json` with mode `0600`. Then restore `config.v1.bak.json`
+as `config.json` with mode `0600` and restart `zylos-model-provider`.
+If Core rolled back to `0.2.0` or later, leave `config.json` in place.
