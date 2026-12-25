@@ -82,6 +82,7 @@ test('configure saves a private endpoint even if model listing fails', { timeout
   const target = await upstream(t, (_req, res) => { res.statusCode = 404; res.end(); });
   const configure = object => new Promise(resolve => {
     const child = spawn(process.execPath, ['--import', observer, hook], { env });
+    t.after(() => child.kill());
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
