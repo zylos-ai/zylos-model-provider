@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-25
 
 ### Added
 
@@ -15,6 +15,12 @@
 - Breaking: configure upstream endpoints with enabled models in v2. Select
   models by `<endpoint>/<upstream model ID>`. Legacy profile names no longer
   resolve, and missing or disabled models return `profile_not_found`.
+- Breaking: rename the install parameter `MODEL_PROVIDER_PROFILE` to
+  `MODEL_PROVIDER_ENDPOINT`. Installation takes the endpoint ID and
+  `MODEL_PROVIDER_BASE_URL`, with optional `MODEL_PROVIDER_API_KEY`.
+  Use the management CLI to select models and set vision capability after
+  installation. The `MODEL_PROVIDER_MODEL` and `MODEL_PROVIDER_VISION`
+  install parameters have been removed.
 - Reload the configuration between requests. The service can read legacy
   profiles and derive their new model names before an upgrade writes v2.
 
