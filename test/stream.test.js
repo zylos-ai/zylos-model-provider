@@ -58,11 +58,12 @@ test('assembles choice zero from SSE split across bytes and multiple events per 
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     void (async () => {
       for (const byte of Buffer.from(initial)) {
+        if (res.destroyed) return;
         res.write(Buffer.of(byte));
         await setImmediate();
       }
       const trailingChunk = event({ choices: [], usage: null });
-      res.end(chunk({}) + chunk({ content: '好' }) + finish + usage + trailingChunk + done);
+      if (!res.destroyed) res.end(chunk({}) + chunk({ content: '好' }) + finish + usage + trailingChunk + done);
     })();
   });
   await result(await infer(url), '你好', 'resolved');
