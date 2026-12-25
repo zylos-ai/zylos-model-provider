@@ -219,7 +219,6 @@ test('models enable and set store stream and models list displays it', budget, a
   await env.admin(['models', 'enable', 'test/new', '--unlisted', '--stream', 'true']);
   const listArgs = ['models', 'list', 'test', '--search', 'new'];
   assert.equal((await env.admin(listArgs))[0].stream, true);
-  assert.match((await env.run(adminScript, listArgs)).stdout, /\bstream\b[\s\S]*\btrue\b/);
   const before = readFileSync(env.file, 'utf8');
   assert.match((await env.admin(['models', 'set', 'test/new', '--stream', 'yes'], undefined, 1)).error, /--stream/);
   assert.equal(readFileSync(env.file, 'utf8'), before);

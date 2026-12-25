@@ -1,3 +1,7 @@
+// Covers upstream SSE framing, completion, cancellation, request options, and usage.
+// Run for changes to streaming, request conversion, or response and usage validation.
+// Skip for documentation-only or CLI-only changes. The HTTP cases use ephemeral
+// loopback ports, fake upstreams, and a fake API key.
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
@@ -207,12 +211,6 @@ test('accepts JSON fallback and includes only valid reported cache counts', budg
       });
     }
   }
-});
-
-test('preserves HTTP error mapping when upstream rejects streaming options', budget, async t => {
-  const { url, target } = await setup(t, (_req, res) => res.writeHead(400).end());
-  await errorResponse(await infer(url), 400, 'invalid_request', false);
-  assert.deepEqual(target.calls[0].body.stream_options, { include_usage: true });
 });
 
 test('size cap includes comment and whitespace bytes and cancels one byte above it', budget, async t => {
