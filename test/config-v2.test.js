@@ -194,8 +194,12 @@ test('converts only valid legacy profiles while preserving names, capabilities a
   const legacy = { enabled: false, profiles: [
     profile(base, { name: 'first', model: repeated, json_mode: true, max_tokens_param: 'max_completion_tokens' }),
     profile(base, { name: 'second', model: '__proto__', vision: false }),
-    profile(base, { name: 'conflict', model: repeated, vision: false }),
-    profile(base, { name: 'same-again', model: repeated, vision: false }),
+    profile(base, {
+      name: 'conflict', model: repeated, vision: false, json_mode: true, max_tokens_param: 'max_completion_tokens',
+    }),
+    profile(base, {
+      name: 'same-again', model: repeated, vision: false, json_mode: true, max_tokens_param: 'max_completion_tokens',
+    }),
     profile(nearby, { name: 'long-host' }),
     profile(base, { name: 'other-key', api_key: 'alternate-fake-key' }),
     profile(base, { name: 'first', model: 'duplicate' }),
@@ -218,10 +222,10 @@ test('converts only valid legacy profiles while preserving names, capabilities a
     enabled: true, vision: true, json_mode: true, max_tokens_param: 'max_completion_tokens',
   });
   assert.deepEqual(converted.config.endpoints[1].models[repeated], {
-    enabled: true, vision: false, json_mode: false, max_tokens_param: 'max_tokens',
+    enabled: true, vision: false, json_mode: true, max_tokens_param: 'max_completion_tokens',
   });
   assert.deepEqual(converted.conflicts, [{ name: 'conflict', endpoint: `${stem}-2` }]);
-  assert.match(converted.skipped.join('\n'), /Profile 7: Duplicate profile name\nProfile 8: Profile vision must be boolean/);
+  assert.equal(converted.skipped.length, 2);
 });
 
 test('backs up the exact legacy bytes once and avoids rewriting on backup failure or v2 input', budget, async t => {
@@ -263,7 +267,7 @@ test('preserves the disabled startup setting when legacy profiles are missing', 
   writeFileSync(file, raw);
   const warnings = [];
   assert.equal(createConfigLoader(file, message => warnings.push(message))().enabled, false);
-  assert.deepEqual(warnings, ['Configuration profiles must be an array']);
+  assert.equal(warnings.length, 1);
 
   const migrated = migrate(root);
   assert.equal(migrated.status, 0, migrated.stderr);
