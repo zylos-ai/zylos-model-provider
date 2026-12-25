@@ -166,16 +166,14 @@ function sameCapabilities(left, right) {
 }
 
 export function convertLegacyConfig(config) {
-  if (!isObject(config) || (config.version !== undefined && config.version !== 1)
-    || !Array.isArray(config.profiles) || (config.enabled !== undefined && typeof config.enabled !== 'boolean')) {
+  if (!isObject(config) || (config.version !== undefined && config.version !== 1)) {
     throw new Error('Invalid legacy configuration structure');
   }
 
   const skipped = [];
   const conflicts = [];
   const names = [];
-  const converted = { version: 2, endpoints: [] };
-  if (Object.hasOwn(config, 'enabled')) converted.enabled = config.enabled;
+  const converted = { version: 2, enabled: config.enabled !== false, endpoints: [] };
   const usedIds = new Set();
   const groups = new Map();
   const profiles = collectProfiles(config, message => skipped.push(message));

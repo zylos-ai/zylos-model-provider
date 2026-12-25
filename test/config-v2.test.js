@@ -9,6 +9,13 @@ import { createProvider } from '../src/provider.js';
 import { bind, endpoint, errorResponse, infer, input, profile, success, upstream } from './helpers/http.js';
 
 const budget = { timeout: 7000 };
+const configModule = new URL('../src/lib/config.js', import.meta.url).href;
+
+function migrate(root) {
+  return spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { migrateConfigFile } from ${JSON.stringify(configModule)}; migrateConfigFile();`],
+  { env: { ...process.env, ZYLOS_DIR: root }, encoding: 'utf8', timeout: 2000 });
+}
 
 function temporaryRoot(t) {
   const root = mkdtempSync(join(tmpdir(), 'provider-v2-'));
@@ -119,21 +126,26 @@ test('keeps the request snapshot when configuration changes before the body fini
   }));
   configure('old-fake-key');
   const loadConfig = createConfigLoader(file);
+  let snapshotRead = false;
+  const server = createProvider(() => {
+    snapshotRead = true;
+    return loadConfig();
+  });
   const started = Promise.withResolvers();
-  const url = await bind(t, createProvider(() => {
-    const snapshot = loadConfig();
-    started.resolve();
-    return snapshot;
-  }));
+  server.once('request', () => started.resolve(snapshotRead));
+  const url = await bind(t, server);
   const body = new TransformStream();
   const response = infer(url, input, { body: body.readable, duplex: 'half' });
   const writer = body.writable.getWriter();
   const bytes = new TextEncoder().encode(JSON.stringify(input));
   await writer.write(bytes.subarray(0, 1));
-  await started.promise;
-  configure('replacement-fake-key');
-  await writer.write(bytes.subarray(1));
-  await writer.close();
+  try {
+    assert.equal(await started.promise, true, 'Read the snapshot when the request arrives');
+    configure('replacement-fake-key');
+  } finally {
+    await writer.write(bytes.subarray(1));
+    await writer.close();
+  }
   const old = await response;
   assert.equal(old.status, 200);
   assert.deepEqual(await old.json(), {
@@ -194,25 +206,57 @@ test('backs up the exact legacy bytes once and avoids rewriting on backup failur
   const url = await bind(t, createProvider(createConfigLoader(file)));
   const names = await discovery(url);
   assert.deepEqual(names, [{ name: '127-0-0-1/configured-model', vision: true }]);
-  const migrate = () => spawnSync(process.execPath, ['--input-type=module', '-e',
-    'import { migrateConfigFile } from "./src/lib/config.js"; migrateConfigFile();'],
-  { env: { ...process.env, ZYLOS_DIR: root }, encoding: 'utf8', timeout: 2000 });
-
   mkdirSync(backup);
-  assert.equal(migrate().status, 1);
+  assert.equal(migrate(root).status, 1);
   assert.equal(readFileSync(file, 'utf8'), original);
   rmSync(backup, { recursive: true });
-  const saved = migrate();
+  const saved = migrate(root);
   assert.equal(saved.status, 0, saved.stderr);
   assert.equal(readFileSync(backup, 'utf8'), original);
   assert.equal(statSync(backup).mode & 0o777, 0o600);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(await discovery(url), names);
   const savedFile = statSync(file, { bigint: true });
-  assert.equal(migrate().status, 0);
+  assert.equal(migrate(root).status, 0);
   assert.equal(statSync(file, { bigint: true }).ino, savedFile.ino);
   writeFileSync(file, JSON.stringify({ profiles: [profile('http://127.0.0.1', { model: 'different' })] }));
-  assert.equal(migrate().status, 0);
+  assert.equal(migrate(root).status, 0);
   assert.equal(readFileSync(backup, 'utf8'), original);
   assert.deepEqual(await discovery(url), [{ name: '127-0-0-1/different', vision: true }]);
+});
+
+test('preserves the disabled startup setting when legacy profiles are missing', t => {
+  const root = temporaryRoot(t);
+  const folder = join(root, 'components/model-provider');
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, 'config.json');
+  const raw = '{"enabled":false}';
+  writeFileSync(file, raw);
+  const warnings = [];
+  assert.equal(createConfigLoader(file, message => warnings.push(message))().enabled, false);
+  assert.deepEqual(warnings, ['Configuration profiles must be an array']);
+
+  const migrated = migrate(root);
+  assert.equal(migrated.status, 0, migrated.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 2, enabled: false, endpoints: [] });
+  assert.equal(readFileSync(join(folder, 'config.v1.bak.json'), 'utf8'), raw);
+});
+
+test('treats non-array legacy profiles as empty', () => {
+  const { config, skipped } = convertLegacyConfig({ profiles: {} });
+  assert.deepEqual(config, { version: 2, enabled: true, endpoints: [] });
+  assert.deepEqual(skipped, ['Configuration profiles must be an array']);
+});
+
+test('publishes legacy IDs with spaces and non-ASCII characters under a non-boolean enabled setting', budget, async t => {
+  const file = join(temporaryRoot(t), 'config.json');
+  writeFileSync(file, JSON.stringify({ enabled: 'yes', profiles: [
+    profile('http://127.0.0.1', { name: 'space', model: 'with space' }),
+    profile('http://127.0.0.1', { name: 'unicode', model: '模型', vision: false }),
+  ] }));
+  const url = await bind(t, createProvider(createConfigLoader(file)));
+  assert.deepEqual(await discovery(url), [
+    { name: '127-0-0-1/with space', vision: true },
+    { name: '127-0-0-1/模型', vision: false },
+  ]);
 });

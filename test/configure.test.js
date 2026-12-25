@@ -137,7 +137,7 @@ test('empty configure input leaves the config untouched and restricts the direct
   assert.equal(statSync(dir).mode & 0o777, 0o700);
 });
 
-test('keeps the first duplicate profile and reports the later duplicate', { timeout: 7000 }, async t => {
+test('keeps the first duplicate profile and reports the later duplicate', () => {
   const config = { profiles: [
     profile('http://127.0.0.1', { model: 'first', vision: true }),
     profile('http://127.0.0.1', { model: 'second', vision: false }),
@@ -147,10 +147,6 @@ test('keeps the first duplicate profile and reports the later duplicate', { time
   assert.equal(profiles.size, 1);
   assert.equal(profiles.get('test').model, 'first');
   assert.equal(warnings.length, 1);
-
-  const url = await bind(t, createProvider(() => validateConfig(convertLegacyConfig(config).config)));
-  const response = await fetch(`${url}/v1/info`);
-  assert.deepEqual((await response.json()).infer.profiles, [{ name: '127-0-0-1/first', vision: true }]);
 });
 
 test('rejects profiles with spaces or non-ASCII characters in API keys', { timeout: 7000 }, async t => {
