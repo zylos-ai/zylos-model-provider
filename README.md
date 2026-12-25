@@ -17,10 +17,10 @@ Use `models enable` or `models set` with `--reasoning-effort <value>` to
 configure a fixed upstream effort per model. For example, run
 `node scripts/admin.js models set my-endpoint/gpt-6.1-terra --reasoning-effort none`.
 Common values include `none`, `minimal`, `low`, `medium`, `high`, and `xhigh`.
-Support varies. For example, `gpt-6.1-terra` rejects `minimal` on the tested
-gateway, and some models reject `none`. Test an inference after setting the
-value. For upstream HTTP 403, check the credentials and the gateway group's
-reasoning effort policy.
+Support varies. For example, some gateways reject `minimal` for
+`gpt-6.1-terra`, and some models reject `none`. Test an inference after
+setting the value. For upstream HTTP 403, check the credentials and the
+gateway group's reasoning effort policy.
 
 Use `--clear-reasoning-effort` to return to the upstream default. Version
 0.2.0 ignores the saved value. Clear it on 0.2.1 before downgrading if it
