@@ -59,7 +59,7 @@ test('manages listed and unlisted models and keeps the cache after a failed refr
   assert.ok(!readFileSync(env.cache, 'utf8').includes(fakeKey));
   assert.equal((await env.admin(['endpoint', 'list']))[0].has_api_key, true);
   const initial = await env.admin(['models', 'list', 'test', '--search', 'VISION']);
-  assert.deepEqual(initial, [{ id: 'test/org/vision', enabled: false, listed: true, vision: false, json_mode: false, max_tokens_param: 'max_tokens' }]);
+  assert.deepEqual(initial, [{ id: 'test/org/vision', enabled: false, listed: true, vision: false, json_mode: false, stream: false, max_tokens_param: 'max_tokens' }]);
   assert.match((await env.admin(['models', 'enable', 'test/absent'], undefined, 1)).error, /--unlisted/);
   await env.admin(['models', 'enable', 'test/absent', '--unlisted']);
   await env.admin(['models', 'enable', 'test/org/vision', '--vision', 'true']);
@@ -73,7 +73,7 @@ test('manages listed and unlisted models and keeps the cache after a failed refr
   models = ['org/text'];
   assert.deepEqual((await env.admin(['models', 'refresh', 'test']))[0].unlisted_enabled, ['test/org/vision']);
   assert.deepEqual(await env.admin(['models', 'list', '--enabled']), [
-    { id: 'test/org/vision', enabled: true, listed: false, vision: true, json_mode: true, max_tokens_param: 'max_completion_tokens' },
+    { id: 'test/org/vision', enabled: true, listed: false, vision: true, json_mode: true, stream: false, max_tokens_param: 'max_completion_tokens' },
   ]);
   assert.match((await env.admin(['endpoint', 'update', 'test', '--api-key', fakeKey], undefined, 1)).error, /stdin/);
   const provider = await bind(t, createProvider(createConfigLoader(env.file)));
@@ -207,4 +207,22 @@ test('upgrade and admin use the same legacy names and retain the first backup', 
   await env.admin(['models', 'disable', firstModel.id]);
   assert.equal(readFileSync(backup, 'utf8'), raw);
   assert.deepEqual(await env.admin(['models', 'list', '--enabled']), before.filter(model => !model.vision));
+});
+
+test('models enable and set store stream and models list displays it', budget, async t => {
+  const env = environment(t);
+  writeFileSync(env.file, JSON.stringify({
+    version: 2,
+    endpoints: [{ id: 'test', base_url: 'http://127.0.0.1', models: { existing: { enabled: true } } }],
+  }));
+  assert.equal((await env.admin(['models', 'list']))[0].stream, false);
+  await env.admin(['models', 'enable', 'test/new', '--unlisted', '--stream', 'true']);
+  const listArgs = ['models', 'list', 'test', '--search', 'new'];
+  assert.equal((await env.admin(listArgs))[0].stream, true);
+  assert.match((await env.run(adminScript, listArgs)).stdout, /\bstream\b[\s\S]*\btrue\b/);
+  const before = readFileSync(env.file, 'utf8');
+  assert.match((await env.admin(['models', 'set', 'test/new', '--stream', 'yes'], undefined, 1)).error, /--stream/);
+  assert.equal(readFileSync(env.file, 'utf8'), before);
+  await env.admin(['models', 'set', 'test/new', '--stream', 'false']);
+  assert.equal((await env.admin(listArgs))[0].stream, false);
 });
