@@ -73,15 +73,20 @@ Pass new keys through stdin with `--api-key-stdin`. An endpoint may share its ke
 across multiple models. Refreshing the model list leaves enabled models active
 even if the upstream stops listing them.
 
-Supply `--vision true\|false`, `--json-mode true\|false`, or
-`--max-tokens-param max_tokens\|max_completion_tokens` to `models enable` or
-`models set`. Confirm model capabilities before enabling them. Vision and JSON
+Pass `true` or `false` to `--vision` and `--json-mode`. Pass `max_tokens`
+or `max_completion_tokens` to `--max-tokens-param`. These options are available
+on `models enable` and `models set`. Confirm model capabilities before enabling them. Vision and JSON
 mode default to false. Enable JSON mode after verifying that the upstream
 accepts `response_format: {"type":"json_object"}`. Core parses the text for JSON
 requests in both cases. Ask for a JSON object in the prompt. The token cap uses
 `max_tokens` by default. Some models require `max_completion_tokens` and count
 reasoning tokens toward the cap. A `length` finish can return truncated text or
 an empty string after the model spends the full limit on reasoning.
+
+If a killed management command's process ID was reused, later commands can
+report `Timed out waiting for the configuration lock`. Confirm that no
+management command is running, then remove `config.lock` from the component data
+directory.
 
 ## Call models through Core
 

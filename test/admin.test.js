@@ -1,14 +1,22 @@
+// Covers the management CLI, configuration writes and locking, model refresh, and the upgrade hook.
+// Run for changes to admin commands, configuration migration or locking, or model cache refresh.
+// Skip for documentation-only changes or changes limited to inference requests.
+// Uses temporary ZYLOS_DIR, ephemeral loopback ports, and fake keys. Subprocesses
+// inherit HOME and resolve the component data directory from the temporary ZYLOS_DIR.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { bind, fakeKey, profile, upstream } from './helpers/http.js';
 import { createProvider } from '../src/provider.js';
 import { createConfigLoader } from '../src/lib/config.js';
 
 const budget = { timeout: 9000 };
+const adminScript = fileURLToPath(new URL('../scripts/admin.js', import.meta.url));
+const upgradeHook = fileURLToPath(new URL('../hooks/post-upgrade.js', import.meta.url));
 
 function environment(t) {
   const root = mkdtempSync(join(tmpdir(), 'provider-admin-'));
@@ -31,7 +39,7 @@ function environment(t) {
     cache: join(dir, 'models-cache.json'),
     run,
     async admin(args, input, expectedCode = 0, nodeArgs) {
-      const result = await run('scripts/admin.js', [...args, '--json'], input, nodeArgs);
+      const result = await run(adminScript, [...args, '--json'], input, nodeArgs);
       assert.equal(result.code, expectedCode, result.stdout + result.stderr);
       assert.ok(!(result.stdout + result.stderr).includes(fakeKey));
       return JSON.parse(result.stdout);
@@ -73,6 +81,12 @@ test('manages listed and unlisted models and keeps the cache after a failed refr
   const body = await info.text();
   assert.ok(!body.includes(fakeKey));
   assert.deepEqual(JSON.parse(body).infer.profiles, [{ name: 'test/org/vision', vision: true }]);
+
+  writeFileSync(env.file, '{"api_key": ' + fakeKey + '}');
+  const invalid = await env.run(adminScript, ['endpoint', 'list']);
+  assert.equal(invalid.code, 1);
+  assert.ok(!(invalid.stdout + invalid.stderr).includes(fakeKey.slice(0, 8)));
+  assert.match(invalid.stderr, /Configuration file is not valid JSON/);
 });
 
 test('serializes concurrent writes, recovers a stale lock and requires an origin-change key decision', budget, async t => {
@@ -157,7 +171,7 @@ test('upgrade and admin use the same legacy names and retain the first backup', 
   writeFileSync(env.file, raw);
   const before = await env.admin(['models', 'list', '--enabled']);
   assert.equal(readFileSync(env.file, 'utf8'), raw);
-  const hook = await env.run('hooks/post-upgrade.js', []);
+  const hook = await env.run(upgradeHook, []);
   assert.equal(hook.code, 0, hook.stderr);
   assert.match(hook.stdout, /"old" → "127-/);
   assert.match(hook.stdout, /Rollback/);
@@ -169,7 +183,7 @@ test('upgrade and admin use the same legacy names and retain the first backup', 
   assert.equal(readFileSync(backup, 'utf8'), raw);
   assert.equal(statSync(backup).mode & 0o777, 0o600);
   assert.equal(JSON.parse(readFileSync(env.file)).endpoints.every(endpoint => typeof endpoint.rev === 'string'), true);
-  assert.equal((await env.run('hooks/post-upgrade.js', [])).stdout, '');
+  assert.equal((await env.run(upgradeHook, [])).stdout, '');
   writeFileSync(env.file, raw);
   const firstModel = before.find(model => model.vision);
   await env.admin(['models', 'disable', firstModel.id]);

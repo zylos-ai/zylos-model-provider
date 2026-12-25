@@ -1,3 +1,7 @@
+// Covers upstream model listing, response validation, size and deadline limits, and key scoping.
+// Run for changes to model listing or the HTTP request handling it uses.
+// Skip for documentation-only changes or changes limited to the CLI or inference routing.
+// Uses ephemeral loopback ports and fake keys and does not write component data or spawn subprocesses.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchModels } from '../src/lib/models.js';
