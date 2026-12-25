@@ -61,7 +61,8 @@ test('assembles choice zero from SSE split across bytes and multiple events per 
         res.write(Buffer.of(byte));
         await setImmediate();
       }
-      res.end(chunk({}) + chunk({ content: '好' }) + finish + usage + done);
+      const trailingChunk = event({ choices: [], usage: null });
+      res.end(chunk({}) + chunk({ content: '好' }) + finish + usage + trailingChunk + done);
     })();
   });
   await result(await infer(url), '你好', 'resolved');
@@ -226,13 +227,21 @@ test('size cap includes comment and whitespace bytes and cancels one byte above 
       res.end();
     }
   });
-  assert.equal(typeof upstreamApi.readStream, 'function');
-  const signal = AbortSignal.timeout(2000);
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const { signal } = controller;
   const exact = await fetch(target.url + '/exact', { signal });
   assert.equal((await upstreamApi.readStream(exact, signal, limit)).choices[0].message.content, 'answer');
   const over = await fetch(target.url + '/over', { signal });
   await assert.rejects(upstreamApi.readStream(over, signal, limit), { code: 'provider_error' });
-  await closed;
+  let timer;
+  try {
+    await Promise.race([closed, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('size limit did not close upstream')), 500);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 test('stream configuration defaults to false and rejects non-booleans', () => {
