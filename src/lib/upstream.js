@@ -136,7 +136,7 @@ export async function fetchUpstream(endpoint, resource, signal, options = {}) {
   }
 }
 
-export function upstreamFailure(status) {
+function upstreamFailure(status) {
   const code = statusCodes[status] ?? 'provider_error';
   let message;
   if (status >= 300 && status < 400) message = 'Upstream redirect was rejected';

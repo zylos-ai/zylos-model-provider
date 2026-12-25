@@ -112,3 +112,7 @@ old names fail between the upgrade and the caller update. Rollback requires
 restoring the private `config.v1.bak.json` as `config.json` and reinstalling
 version 0.1.0. The data directory and configuration files must remain private
 because they contain upstream credentials.
+
+If Core reports a failed upgrade and has rolled back the component, check
+`config.json`. If it contains `"version": 2`, restore `config.v1.bak.json`
+as `config.json` with mode `0600`, then restart `zylos-model-provider`.
