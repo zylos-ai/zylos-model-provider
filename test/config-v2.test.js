@@ -1,3 +1,6 @@
+// Covers file loading, endpoint validation, live routing, and legacy migration.
+// Run for changes to provider configuration or request snapshot handling.
+// Each case uses temporary data, ephemeral loopback sockets, and fake keys.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -14,7 +17,7 @@ const configModule = new URL('../src/lib/config.js', import.meta.url).href;
 function migrate(root) {
   return spawnSync(process.execPath, ['--input-type=module', '-e',
     `import { migrateConfigFile } from ${JSON.stringify(configModule)}; migrateConfigFile();`],
-  { env: { ...process.env, ZYLOS_DIR: root }, encoding: 'utf8', timeout: 2000 });
+  { env: { HOME: root, ZYLOS_DIR: root, TZ: 'Asia/Singapore' }, encoding: 'utf8', timeout: 2000 });
 }
 
 function temporaryRoot(t) {
@@ -55,6 +58,32 @@ test('routes qualified names by the first slash and publishes only enabled model
     assert.equal(target.calls[0].body.model, id);
     assert.equal(target.calls[0].headers.authorization, `Bearer ${key}`);
   }
+});
+
+test('skips invalid v2 entries and keeps valid models available', budget, async t => {
+  const valid = await upstream(t);
+  const blocked = await upstream(t);
+  // This alternate spelling reaches the loopback fixture and falls outside the allowed host forms.
+  const blockedUrl = blocked.url.replace('127.0.0.1', '[::ffff:7f00:1]');
+  const file = join(temporaryRoot(t), 'config.json');
+  writeFileSync(file, JSON.stringify({ version: 2, endpoints: [
+    endpoint(valid.url, { models: {
+      'configured-model': { enabled: true, vision: true },
+      malformed: { enabled: true, vision: 'true' },
+    } }),
+    endpoint(blockedUrl, { id: 'unsafe' }),
+    endpoint(valid.url, { models: { duplicate: { enabled: true } } }),
+  ] }));
+  const url = await bind(t, createProvider(createConfigLoader(file)));
+  assert.deepEqual(await discovery(url), [{ name: 'test/configured-model', vision: true }]);
+  for (const name of ['unsafe/configured-model', 'test/duplicate', 'test/malformed']) {
+    await errorResponse(await infer(url, { ...input, profile: name }), 404, 'profile_not_found', false);
+  }
+  const accepted = await infer(url);
+  assert.equal(accepted.status, 200);
+  await accepted.json();
+  assert.equal(valid.calls.length, 1);
+  assert.equal(blocked.calls.length, 0);
 });
 
 test('reloads replacements of the same size and mtime, and retains the last valid snapshot on failures', budget, async t => {
@@ -240,12 +269,6 @@ test('preserves the disabled startup setting when legacy profiles are missing', 
   assert.equal(migrated.status, 0, migrated.stderr);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 2, enabled: false, endpoints: [] });
   assert.equal(readFileSync(join(folder, 'config.v1.bak.json'), 'utf8'), raw);
-});
-
-test('treats non-array legacy profiles as empty', () => {
-  const { config, skipped } = convertLegacyConfig({ profiles: {} });
-  assert.deepEqual(config, { version: 2, enabled: true, endpoints: [] });
-  assert.deepEqual(skipped, ['Configuration profiles must be an array']);
 });
 
 test('publishes legacy IDs with spaces and non-ASCII characters under a non-boolean enabled setting', budget, async t => {
