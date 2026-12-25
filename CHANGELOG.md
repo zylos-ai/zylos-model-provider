@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Manage endpoints, model discovery, and model capabilities through the CLI.
+- Refresh and cache OpenAI-compatible model lists without enabling models.
+- Migrate legacy configuration during upgrades and print the model name mapping.
+
 ### Changed
 
 - Breaking: configure upstream endpoints with enabled models in v2. Select

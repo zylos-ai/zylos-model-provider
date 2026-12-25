@@ -16,7 +16,7 @@ export function readConfig() {
     return JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return { enabled: true, profiles: [] };
+    return emptyConfig();
   }
 }
 
@@ -91,7 +91,7 @@ export function collectProfiles(config, onInvalid = () => {}) {
 }
 
 export function validEndpointId(id) {
-  return typeof id === 'string' && /^[a-z0-9-]{1,32}$/.test(id);
+  return typeof id === 'string' && id.length >= 1 && id.length <= 32 && !/[^a-z0-9-]/.test(id);
 }
 
 export function splitModelId(name) {
@@ -261,7 +261,7 @@ export function writeConfig(config, path = CONFIG_PATH) {
 }
 
 // Mutating callers hold the configuration lock across the read, backup and write.
-export function migrateConfigFile() {
+export function migrateConfigFile(replacement) {
   let source;
   try {
     source = readFileSync(CONFIG_PATH);
@@ -297,6 +297,8 @@ export function migrateConfigFile() {
       throw error;
     }
   }
-  writeConfig(converted.config);
+  const target = replacement ?? converted.config;
+  for (const endpoint of target.endpoints) endpoint.rev ??= randomUUID();
+  writeConfig(target);
   return converted;
 }

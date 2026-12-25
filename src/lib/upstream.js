@@ -123,18 +123,31 @@ async function readJson(response, signal) {
   }
 }
 
-export async function inferUpstream(endpoint, body, signal, observation) {
-  const headers = { 'Content-Type': 'application/json' };
+export async function fetchUpstream(endpoint, resource, signal, options = {}) {
+  const headers = { ...options.headers };
   if (endpoint.api_key) headers.Authorization = `Bearer ${endpoint.api_key}`;
-  let response;
   try {
-    response = await fetch(`${endpoint.base_url}/chat/completions`, {
-      method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual', signal,
+    return await fetch(`${endpoint.base_url}/${resource}`, {
+      ...options, headers, redirect: 'manual', signal,
     });
   } catch {
     signal.throwIfAborted();
     throw new ProviderError('provider_unreachable');
   }
+}
+
+export function upstreamFailure(status) {
+  const code = statusCodes[status] ?? 'provider_error';
+  let message;
+  if (status >= 300 && status < 400) message = 'Upstream redirect was rejected';
+  if (status === 404) message = 'Upstream model or path was not found. Check the endpoint and model configuration';
+  return new ProviderError(code, message, status);
+}
+
+export async function inferUpstream(endpoint, body, signal, observation) {
+  const response = await fetchUpstream(endpoint, 'chat/completions', signal, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
   const { status } = response;
   observation.status = status;
   if (status === 429) {
@@ -147,11 +160,7 @@ export async function inferUpstream(endpoint, body, signal, observation) {
   }
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
-    const code = statusCodes[status] ?? 'provider_error';
-    let message;
-    if (status >= 300 && status < 400) message = 'Upstream redirect was rejected';
-    if (status === 404) message = 'Upstream model or path was not found. Check the endpoint and model configuration';
-    throw new ProviderError(code, message, status);
+    throw upstreamFailure(status);
   }
   let data;
   try {
