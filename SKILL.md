@@ -113,6 +113,9 @@ restoring the private `config.v1.bak.json` as `config.json` and reinstalling
 version 0.1.0. The data directory and configuration files must remain private
 because they contain upstream credentials.
 
-If Core reports a failed upgrade and has rolled back the component, check
-`config.json`. If it contains `"version": 2`, restore `config.v1.bak.json`
-as `config.json` with mode `0600`, then restart `zylos-model-provider`.
+If Core reports that an upgrade failed and rolled back the component, run
+`zylos list` to check the installed version. If Core rolled back to `0.1.0`
+and `config.json` contains `"version": 2`, save a separate copy of the
+current `config.json` with mode `0600`. Then restore `config.v1.bak.json`
+as `config.json` with mode `0600` and restart `zylos-model-provider`.
+If Core rolled back to `0.2.0` or later, leave `config.json` in place.
