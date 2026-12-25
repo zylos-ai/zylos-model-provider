@@ -64,7 +64,7 @@ accepts `--json`. Use the management commands to change configuration.
 | `endpoint update <id> [--base-url <url>] [--api-key-stdin or --keep-api-key or --clear-api-key]` | Change an address or key and refresh its list. For a keyed endpoint, changing the protocol, host, or port requires one of the three key options. |
 | `endpoint remove <id>` | Remove the endpoint and its model settings. Ask the user before removing an endpoint. |
 | `models refresh [<endpoint>]` | Fetch the upstream model list again for one endpoint or all endpoints. |
-| `models list [<endpoint>] [--enabled] [--search <text>]` | Show cached and configured models with their enabled and upstream listing status. |
+| `models list [<endpoint>] [--enabled] [--search <text>]` | Show cached and configured models with their capabilities, enabled state, and upstream listing status. |
 | `models enable <endpoint>/<upstream model ID> [--unlisted]` | Enable a model. Use `--unlisted` for a known model absent from the current cache. |
 | `models set <endpoint>/<upstream model ID>` | Set model capabilities while preserving the enabled state. |
 | `models disable <endpoint>/<upstream model ID>` | Stop serving the model and retain its capability settings. |
@@ -73,7 +73,7 @@ Pass new keys through stdin with `--api-key-stdin`. An endpoint may share its ke
 across multiple models. Refreshing the model list leaves enabled models active
 even if the upstream stops listing them.
 
-Pass `true` or `false` to `--vision` and `--json-mode`. Pass `max_tokens`
+Pass `true` or `false` to `--vision`, `--json-mode`, and `--stream`. Pass `max_tokens`
 or `max_completion_tokens` to `--max-tokens-param`. These options are available
 on `models enable` and `models set`. Confirm model capabilities before enabling them. Vision and JSON
 mode default to false. Enable JSON mode after verifying that the upstream
@@ -82,6 +82,14 @@ requests in both cases. Ask for a JSON object in the prompt. The token cap uses
 `max_tokens` by default. Some models require `max_completion_tokens` and count
 reasoning tokens toward the cap. A `length` finish can return truncated text or
 an empty string after the model spends the full limit on reasoning.
+
+Streaming defaults to false. Use `--stream true` for a model that requires
+streaming and supports `stream_options.include_usage`. The component assembles
+the stream into one inference result under the request's usual time budget.
+
+The component reports `usage.cached_input_tokens` when the upstream sends a
+valid `usage.prompt_tokens_details.cached_tokens`. This is the cached subset
+of `usage.input_tokens`. A reported zero is preserved.
 
 If a killed management command's process ID was reused, later commands can
 report `Timed out waiting for the configuration lock`. Confirm that no

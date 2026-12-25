@@ -150,7 +150,8 @@ export function listModels(id, enabledOnly, search) {
       if (search && !qualified.toLowerCase().includes(search.toLowerCase())) continue;
       models.push({
         id: qualified, enabled: model?.enabled ?? false, vision: model?.vision ?? false,
-        json_mode: model?.json_mode ?? false, max_tokens_param: model?.max_tokens_param ?? 'max_tokens',
+        json_mode: model?.json_mode ?? false, stream: model?.stream ?? false,
+        max_tokens_param: model?.max_tokens_param ?? 'max_tokens',
         listed: listed.has(modelId),
       });
     }

@@ -11,8 +11,8 @@ const optionsByCommand = {
   'endpoint remove': {},
   'models refresh': {},
   'models list': { enabled: 'boolean', search: 'string' },
-  'models enable': { vision: 'string', 'json-mode': 'string', 'max-tokens-param': 'string', unlisted: 'boolean' },
-  'models set': { vision: 'string', 'json-mode': 'string', 'max-tokens-param': 'string' },
+  'models enable': { vision: 'string', 'json-mode': 'string', stream: 'string', 'max-tokens-param': 'string', unlisted: 'boolean' },
+  'models set': { vision: 'string', 'json-mode': 'string', stream: 'string', 'max-tokens-param': 'string' },
   'models disable': {},
 };
 
@@ -30,7 +30,7 @@ async function readKey() {
 
 function parseCapabilities(values) {
   const capabilities = {};
-  for (const [option, field] of [['vision', 'vision'], ['json-mode', 'json_mode']]) {
+  for (const [option, field] of [['vision', 'vision'], ['json-mode', 'json_mode'], ['stream', 'stream']]) {
     if (values[option] !== undefined) {
       if (values[option] !== 'true' && values[option] !== 'false') throw new Error(`--${option} requires true or false`);
       capabilities[field] = values[option] === 'true';

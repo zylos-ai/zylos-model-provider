@@ -61,7 +61,7 @@ export function createProvider(loadConfig) {
     const snapshot = loadConfig();
     const disconnect = new AbortController();
     res.once('close', () => disconnect.abort());
-    const observation = { profile: null, status: null, usage: null };
+    const observation = { profile: null, status: null, usage: null, stream: false };
     let timer;
     try {
       const request = await readRequest(req);
@@ -70,6 +70,7 @@ export function createProvider(loadConfig) {
       const model = endpoint?.models.get(modelId);
       if (!model?.enabled) throw new ProviderError('profile_not_found');
       observation.profile = request.profile;
+      observation.stream = model.stream === true;
       const body = requestBody(modelId, model, request);
       const timeout = new AbortController();
       const budget = remainingBudget(request);

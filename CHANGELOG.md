@@ -7,6 +7,8 @@
 - Manage endpoints, model discovery, and model capabilities through the CLI.
 - Refresh and cache OpenAI-compatible model lists without enabling models.
 - Migrate legacy configuration during upgrades and print the model name mapping.
+- Enable upstream streaming per model for endpoints that require it.
+- Report upstream cache hits as optional `usage.cached_input_tokens`.
 
 ### Changed
 
