@@ -84,7 +84,7 @@ test('serializes concurrent writes, recovers a stale lock and requires an origin
   writeFileSync(join(env.dir, 'config.lock'), String(dead.pid));
   await env.admin(['endpoint', 'add', 'test', '--base-url', target.url, '--api-key-stdin'], fakeKey);
   // Widen the read/write race without introducing sleeps into runtime code.
-  const delayWrite = ['--import', './test/fixtures/delay-config-write.js'];
+  const delayWrite = ['--import', new URL('./fixtures/delay-config-write.js', import.meta.url).href];
   const results = await Promise.all([
     env.admin(['models', 'enable', 'test/first', '--unlisted'], undefined, 0, delayWrite),
     env.admin(['models', 'enable', 'test/second', '--unlisted'], undefined, 0, delayWrite),

@@ -63,7 +63,7 @@ accepts `--json`. Use the management commands to change configuration.
 | `endpoint add <id> --base-url <url> [--api-key-stdin]` | Save an endpoint and refresh its model list. |
 | `endpoint update <id> [--base-url <url>] [--api-key-stdin or --keep-api-key or --clear-api-key]` | Change an address or key and refresh its list. For a keyed endpoint, changing the protocol, host, or port requires one of the three key options. |
 | `endpoint remove <id>` | Remove the endpoint and its model settings. Ask the user before removing an endpoint. |
-| `models refresh [<endpoint>]` | Search the upstream again for one endpoint or all endpoints. |
+| `models refresh [<endpoint>]` | Fetch the upstream model list again for one endpoint or all endpoints. |
 | `models list [<endpoint>] [--enabled] [--search <text>]` | Show cached and configured models with their enabled and upstream listing status. |
 | `models enable <endpoint>/<upstream model ID> [--unlisted]` | Enable a model. Use `--unlisted` for a known model absent from the current cache. |
 | `models set <endpoint>/<upstream model ID>` | Set model capabilities while preserving the enabled state. |
@@ -89,7 +89,7 @@ The component reloads its configuration between requests. Allow up to 60 seconds
 for Core to discover newly enabled models or updated vision capabilities. A
 disabled model stops accepting inference immediately.
 
-For the `provider` and `model` API in Core 1.3.0 or newer, send a request such as:
+For Core versions that accept `provider` and `model`, send a request such as:
 
 ```json
 {"provider":"model-provider","model":"openrouter/google/gemini-2.5-flash","messages":[{"role":"user","content":"Summarize this."}]}

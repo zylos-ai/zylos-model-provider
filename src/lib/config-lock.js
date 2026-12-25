@@ -29,34 +29,6 @@ function identify(file) {
   }
 }
 
-// Competing reapers claim a stale inode through an exclusive hard link. A dead
-// reaper can itself be replaced. The claim remains held until recovery finishes.
-function recover(file, identity, ownerFile) {
-  const claim = `${file}.reap-${identity.ino}-${identity.mtimeNs}`;
-  try {
-    linkSync(ownerFile, claim);
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    try {
-      const claimant = identify(claim);
-      if (ownerIsGone(claimant.pid)) recover(claim, claimant, ownerFile);
-    } catch (readError) {
-      if (readError.code !== 'ENOENT') throw readError;
-    }
-    return;
-  }
-  try {
-    const current = lstatSync(file, { bigint: true });
-    if (current.dev === identity.dev && current.ino === identity.ino && current.mtimeNs === identity.mtimeNs) {
-      unlinkSync(file);
-    }
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  } finally {
-    unlinkSync(claim);
-  }
-}
-
 export async function withConfigLock(action) {
   prepareDirectory();
   const ownerFile = join(DATA_DIR, `config.lock.${randomUUID()}.owner`);
@@ -73,7 +45,12 @@ export async function withConfigLock(action) {
       }
       try {
         const identity = identify(LOCK_PATH);
-        if (ownerIsGone(identity.pid)) recover(LOCK_PATH, identity, ownerFile);
+        if (ownerIsGone(identity.pid)) {
+          const current = lstatSync(LOCK_PATH, { bigint: true });
+          if (current.dev === identity.dev && current.ino === identity.ino && current.mtimeNs === identity.mtimeNs) {
+            unlinkSync(LOCK_PATH);
+          }
+        }
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }

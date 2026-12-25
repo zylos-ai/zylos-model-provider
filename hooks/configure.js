@@ -2,6 +2,15 @@
 import { addEndpoint } from '../src/lib/admin.js';
 import { isObject, prepareDirectory } from '../src/lib/config.js';
 
+const knownErrors = new Map([
+  ['Endpoint already exists', 'Endpoint already exists. Use endpoint update to change its settings.'],
+  ['Endpoint ID must contain 1–32 lowercase letters, digits, or hyphens',
+    'Endpoint ID must contain 1–32 lowercase letters, digits, or hyphens'],
+  ['Invalid upstream URL', 'Invalid upstream URL'],
+  ['Invalid API key', 'Invalid API key'],
+  ['API keys require HTTPS or loopback HTTP', 'API keys require HTTPS or loopback HTTP'],
+]);
+
 try {
   let input = '';
   process.stdin.setEncoding('utf8');
@@ -21,7 +30,9 @@ try {
       console.info(`[configure] Fetched ${refresh.count} models`);
     }
   }
-} catch {
-  console.error('[configure] Could not save provider configuration. Check the endpoint values and file permissions.');
+} catch (error) {
+  const message = knownErrors.get(error.message)
+    ?? 'Could not save provider configuration. Check the endpoint values and file permissions.';
+  console.error(`[configure] ${message}`);
   process.exitCode = 1;
 }

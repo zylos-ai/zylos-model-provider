@@ -109,6 +109,29 @@ test('configure saves a private endpoint even if model listing fails', { timeout
   assert.deepEqual(readdirSync(dir), ['config.json']);
 });
 
+test('configure explains known input errors without echoing the input', { timeout: 7000 }, t => {
+  const { env, file, dir } = sandbox(t);
+  const existing = { version: 2, endpoints: [{
+    id: 'keyed', base_url: 'http://127.0.0.1/v1', models: {},
+  }] };
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, JSON.stringify(existing));
+  for (const [input, hint] of [
+    [JSON.stringify(values('keyed', { MODEL_PROVIDER_API_KEY: fakeKey })), /Use endpoint update/],
+    [JSON.stringify(values('BAD', { MODEL_PROVIDER_API_KEY: fakeKey })), /Endpoint ID must contain/],
+    [JSON.stringify(values('new', { MODEL_PROVIDER_BASE_URL: 'invalid', MODEL_PROVIDER_API_KEY: fakeKey })), /Invalid upstream URL/],
+    [JSON.stringify(values('new', { MODEL_PROVIDER_API_KEY: fakeKey + ' ' })), /Invalid API key/],
+    [JSON.stringify(values('new', { MODEL_PROVIDER_BASE_URL: 'http://192.0.2.1', MODEL_PROVIDER_API_KEY: fakeKey })), /require HTTPS or loopback/],
+    [`{"MODEL_PROVIDER_API_KEY":"${fakeKey}" invalid}`, /Could not save provider configuration/],
+  ]) {
+    const result = run(env, [hook], input);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, hint);
+    assert.ok(!(result.stdout + result.stderr).includes(fakeKey));
+  }
+  assert.deepEqual(JSON.parse(readFileSync(file)), existing);
+});
+
 test('empty configure input leaves the config untouched and restricts the directory', { timeout: 7000 }, t => {
   const { env, file, dir } = sandbox(t);
   const fresh = run(env, [hook], '{}');
