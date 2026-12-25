@@ -1,6 +1,6 @@
 ---
 name: model-provider
-version: 0.2.0
+version: 0.2.1
 description: Serve Core inference through an OpenAI-compatible chat completions endpoint. Use to manage upstream endpoints and enable text or vision models for Core.
 type: provider
 
@@ -83,6 +83,37 @@ requests in both cases. Ask for a JSON object in the prompt. The token cap uses
 reasoning tokens toward the cap. A `length` finish can return truncated text or
 an empty string after the model spends the full limit on reasoning.
 
+Use `--reasoning-effort <value>` with `models enable` or `models set` to
+send a fixed upstream reasoning effort for a model. For example:
+
+```sh
+node scripts/admin.js models set my-endpoint/gpt-6.1-terra --reasoning-effort none
+node scripts/admin.js models list my-endpoint --json
+```
+
+Common values include `none`, `minimal`, `low`, `medium`, `high`, and
+`xhigh`. Supported values vary by model and gateway. For example, some
+gateways reject `minimal` for `gpt-6.1-terra`, and some models reject
+`none`. The component checks the format (1–32 lowercase ASCII
+letters, digits, hyphens, or underscores). Run an inference after setting
+the value to check whether the model accepts it. Upstream HTTP 400 or 422
+returns `invalid_request`.
+
+Upstreams can silently ignore the field, and gateways can lower the
+requested effort. The component cannot detect either case. To check the
+effect, compare latency or output token counts before and after setting
+the value, or check the gateway's usage records for the effective effort.
+
+Use `--clear-reasoning-effort` to remove the setting and use the upstream
+default. The two options are mutually exclusive. Omitting both preserves
+the saved setting. Model listings show the saved value, including `none`.
+For an unset value, `models list --json` omits the key and the table
+displays `undefined`.
+
+Upstream HTTP 400 and 422 are not retried.
+If the error reports upstream HTTP 403, check the credentials and the
+gateway group's reasoning effort policy.
+
 Streaming defaults to false. Use `--stream true` for a model that requires
 streaming and supports `stream_options.include_usage`. The component assembles
 the stream into one inference result under the request's usual time budget.
@@ -111,6 +142,16 @@ For Core versions that accept `provider` and `model`, send a request such as:
 Core 1.2.2 accepts the same qualified name in its `profile` field. The
 component sends the full upstream model ID after the first slash. Requests for
 unavailable models return `profile_not_found` from the component.
+
+## Roll back to 0.2.0
+
+Version 0.2.0 ignores the stored `reasoning_effort` field. Upgrading to
+0.2.1 again resumes sending the saved value. To use the upstream default
+after upgrading again, run the following command on 0.2.1 before downgrading.
+
+```text
+models set <endpoint>/<upstream model ID> --clear-reasoning-effort
+```
 
 ## Upgrade from legacy profiles
 

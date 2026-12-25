@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1] - 2026-12-25
+
+### Added
+
+- Configure, list, and clear per-model upstream reasoning effort in the
+  management CLI. The option applies to streaming and non-streaming requests.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

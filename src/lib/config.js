@@ -62,6 +62,13 @@ function validateMaxTokensParam(value = 'max_tokens') {
   return value;
 }
 
+function validateReasoningEffort(value) {
+  if (value !== undefined && (typeof value !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(value))) {
+    throw new Error('Invalid reasoning_effort. Use 1–32 lowercase ASCII letters, digits, hyphens or underscores.');
+  }
+  return value;
+}
+
 export function validateUpstream({ base_url, api_key }) {
   if (!nonblank(base_url) || /[?#]/.test(base_url)) {
     throw new Error('Invalid upstream URL');
@@ -124,6 +131,7 @@ function validateModel(model) {
     json_mode: model.json_mode ?? false,
     stream: model.stream ?? false,
     max_tokens_param: validateMaxTokensParam(model.max_tokens_param),
+    reasoning_effort: validateReasoningEffort(model.reasoning_effort),
   };
 }
 

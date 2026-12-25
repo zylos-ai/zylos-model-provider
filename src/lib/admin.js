@@ -152,6 +152,7 @@ export function listModels(id, enabledOnly, search) {
         id: qualified, enabled: model?.enabled ?? false, vision: model?.vision ?? false,
         json_mode: model?.json_mode ?? false, stream: model?.stream ?? false,
         max_tokens_param: model?.max_tokens_param ?? 'max_tokens',
+        reasoning_effort: model?.reasoning_effort,
         listed: listed.has(modelId),
       });
     }
@@ -159,7 +160,10 @@ export function listModels(id, enabledOnly, search) {
   return models;
 }
 
-export async function changeModel(command, name, values, unlisted) {
+export async function changeModel(command, name, values, { unlisted, clearReasoningEffort }) {
+  if (clearReasoningEffort && values.reasoning_effort !== undefined) {
+    throw new Error('Use either --reasoning-effort or --clear-reasoning-effort');
+  }
   const [endpointId, modelId] = splitModelId(name);
   checkEndpointId(endpointId);
   return withConfigLock(() => {
@@ -177,6 +181,7 @@ export async function changeModel(command, name, values, unlisted) {
       throw new Error('Model is absent from the current list. Use --unlisted to enable a known model.');
     }
     const settings = { ...(existing ? endpoint.models[modelId] : {}), ...values };
+    if (clearReasoningEffort) delete settings.reasoning_effort;
     if (command !== 'set') settings.enabled = command === 'enable';
     Object.defineProperty(endpoint.models, modelId, { value: settings, enumerable: true, configurable: true, writable: true });
     saveConfiguration(config);
