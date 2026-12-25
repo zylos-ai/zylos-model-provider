@@ -1,6 +1,6 @@
 ---
 name: model-provider
-version: 0.2.0
+version: 0.2.1
 description: Serve Core inference through an OpenAI-compatible chat completions endpoint. Use to manage upstream endpoints and enable text or vision models for Core.
 type: provider
 
