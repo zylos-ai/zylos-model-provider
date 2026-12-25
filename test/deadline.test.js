@@ -3,15 +3,16 @@
 // use ephemeral loopback ports and require no installed Core or credentials.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { validateConfig } from '../src/lib/config.js';
 import { createProvider } from '../src/provider.js';
 import { remainingBudget } from '../src/lib/upstream.js';
-import { bind, errorResponse, infer, input, profile, upstream } from './helpers/http.js';
+import { bind, errorResponse, infer, input, endpoint, upstream } from './helpers/http.js';
 
 const options = { timeout: 7000 };
 
 test('rejects expired, invalid and missing deadlines before contacting upstream', options, async t => {
   const target = await upstream(t);
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   await errorResponse(await infer(url, { ...input, deadline_ms: Date.now() - 100 }), 504, 'provider_timeout', true);
   for (const request of [
     { ...input, deadline_ms: 'invalid' },
@@ -36,7 +37,7 @@ test('aborts before headers at the fallback timeout and during the body at the d
           res.write(rateLimited ? '{"error":' : '{"choices":');
         }
       });
-      const url = await bind(st, createProvider({ profiles: [profile(target.url)] }));
+      const url = await bind(st, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
       const request = phase !== 'headers'
         ? { ...input, deadline_ms: Date.now() + 200 }
         : { ...input, timeout_ms: 200 };
@@ -57,7 +58,7 @@ test('cancels the upstream request when the caller disconnects', options, async 
     res.once('close', closed.resolve);
     observed.resolve();
   });
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   const controller = new AbortController();
   t.after(() => controller.abort());
   const response = infer(url, { ...input, timeout_ms: 60_000 }, { signal: controller.signal });

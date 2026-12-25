@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: configure upstream endpoints with enabled models in v2. Select
+  models by `<endpoint>/<upstream model ID>`. Legacy profile names no longer
+  resolve, and missing or disabled models return `profile_not_found`.
+- Reload the configuration between requests. The service can read legacy
+  profiles and derive their new model names before an upgrade writes v2.
+
 ## [0.1.1] - 2026-12-25
 
 ### Changed

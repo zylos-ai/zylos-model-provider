@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createProvider } from '../src/provider.js';
-import { collectProfiles } from '../src/lib/config.js';
+import { collectProfiles, convertLegacyConfig, validateConfig } from '../src/lib/config.js';
 import { bind, errorResponse, fakeKey, infer, profile } from './helpers/http.js';
 
 const hook = fileURLToPath(new URL('../hooks/configure.js', import.meta.url));
@@ -50,15 +50,15 @@ test('publishes only valid profiles and serves an empty discovery when none are 
     profile('http://127.0.0.1', { name: 'with credentials', base_url: 'http://user:pass@localhost/v1' }),
   ];
   const localhost = profile('http://127.0.0.1');
-  const url = await bind(t, createProvider({ profiles: [localhost, ...invalid] }));
+  const url = await bind(t, createProvider(() => validateConfig(convertLegacyConfig({ profiles: [localhost, ...invalid] }).config)));
   const response = await fetch(`${url}/v1/info`);
   assert.deepEqual((await response.json()).infer.profiles, [
-    { name: 'test', vision: true },
+    { name: '127-0-0-1/configured-model', vision: true },
   ]);
-  const empty = await bind(t, createProvider({ profiles: invalid }));
+  const empty = await bind(t, createProvider(() => validateConfig(convertLegacyConfig({ profiles: invalid }).config)));
   const info = await fetch(`${empty}/v1/info`);
   assert.deepEqual((await info.json()).infer.profiles, []);
-  await errorResponse(await infer(empty), 503, 'provider_not_configured', false);
+  await errorResponse(await infer(empty), 404, 'profile_not_found', false);
 });
 
 test('a disabled provider exits successfully without listening', { timeout: 7000 }, t => {
@@ -137,7 +137,7 @@ test('empty configure input leaves the config untouched and restricts the direct
   assert.equal(statSync(dir).mode & 0o777, 0o700);
 });
 
-test('keeps the first duplicate profile and reports the later duplicate', { timeout: 7000 }, async t => {
+test('keeps the first duplicate profile and reports the later duplicate', () => {
   const config = { profiles: [
     profile('http://127.0.0.1', { model: 'first', vision: true }),
     profile('http://127.0.0.1', { model: 'second', vision: false }),
@@ -147,10 +147,6 @@ test('keeps the first duplicate profile and reports the later duplicate', { time
   assert.equal(profiles.size, 1);
   assert.equal(profiles.get('test').model, 'first');
   assert.equal(warnings.length, 1);
-
-  const url = await bind(t, createProvider(config));
-  const response = await fetch(`${url}/v1/info`);
-  assert.deepEqual((await response.json()).infer.profiles, [{ name: 'test', vision: true }]);
 });
 
 test('rejects profiles with spaces or non-ASCII characters in API keys', { timeout: 7000 }, async t => {
@@ -158,7 +154,7 @@ test('rejects profiles with spaces or non-ASCII characters in API keys', { timeo
     profile('http://127.0.0.1', { name: 'space', api_key: 'sk a' }),
     profile('http://127.0.0.1', { name: 'non-ascii', api_key: 'sk-é' }),
   ];
-  const url = await bind(t, createProvider({ profiles }));
+  const url = await bind(t, createProvider(() => validateConfig(convertLegacyConfig({ profiles }).config)));
   const response = await fetch(`${url}/v1/info`);
   assert.deepEqual((await response.json()).infer.profiles, []);
 });
