@@ -1,6 +1,6 @@
 // Covers the management CLI, configuration writes and locking, model refresh, and the upgrade hook.
 // Run for changes to admin commands, configuration migration or locking, or model cache refresh.
-// Skip for documentation-only changes or changes limited to inference requests.
+// Also run when model settings change the upstream request body.
 // Uses temporary ZYLOS_DIR, ephemeral loopback ports, and fake keys. Subprocesses
 // inherit HOME and resolve the component data directory from the temporary ZYLOS_DIR.
 import assert from 'node:assert/strict';

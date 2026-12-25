@@ -95,13 +95,17 @@ Common values include `none`, `minimal`, `low`, `medium`, `high`, and
 `xhigh`. Supported values vary by model and gateway. For example,
 `gpt-6.1-terra` rejects `minimal` on the tested gateway, and some models
 reject `none`. The component checks the format (1–32 lowercase ASCII
-letters, digits, hyphens, or underscores). Run an inference after setting
-the value. Gateway policy can silently lower the requested effort, so a
-successful response alone leaves the effective effort unverified.
+letters, digits, hyphens, or underscores). Upstreams can silently ignore
+the field and gateways can lower the requested effort. The component
+cannot detect either case. To check the effect, compare latency or output
+token counts before and after setting the value, or check the gateway's
+usage records for the effective effort.
 
 Use `--clear-reasoning-effort` to remove the setting and use the upstream
 default. The two options are mutually exclusive. Omitting both preserves
 the saved setting. Model listings show the saved value, including `none`.
+For an unset value, `models list --json` omits the key and the table
+displays `undefined`.
 
 Upstream HTTP 400 and 422 return `invalid_request` without retrying.
 If the error reports upstream HTTP 403, check the credentials and the

@@ -16,7 +16,7 @@ When the upstream reports a valid cache hit count, the result includes
 Use `models enable` or `models set` with `--reasoning-effort <value>` to
 configure a fixed upstream effort per model. For example, run
 `node scripts/admin.js models set my-endpoint/gpt-6.1-terra --reasoning-effort none`.
-Common values include `none`, `minimal`, `low`, `medium`, and `high`.
+Common values include `none`, `minimal`, `low`, `medium`, `high`, and `xhigh`.
 Support varies. For example, `gpt-6.1-terra` rejects `minimal` on the tested
 gateway, and some models reject `none`. Test an inference after setting the
 value. For upstream HTTP 403, check the credentials and the gateway group's
