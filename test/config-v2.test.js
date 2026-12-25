@@ -288,3 +288,46 @@ test('publishes legacy IDs with spaces and non-ASCII characters under a non-bool
     { name: '127-0-0-1/模型', vision: false },
   ]);
 });
+
+test('reasoning effort config skips only malformed models', budget, async t => {
+  const target = await upstream(t);
+  const file = join(temporaryRoot(t), 'config.json');
+  writeFileSync(file, JSON.stringify({ version: 2, endpoints: [endpoint(target.url, { models: {
+    'configured-model': { enabled: true },
+    empty: { enabled: true, reasoning_effort: '' },
+    blank: { enabled: true, reasoning_effort: ' ' },
+    newline: { enabled: true, reasoning_effort: 'none\n' },
+    number: { enabled: true, reasoning_effort: 1 },
+    nil: { enabled: true, reasoning_effort: null },
+    long: { enabled: true, reasoning_effort: 'a'.repeat(33) },
+  } })] }));
+  const warnings = [];
+  const url = await bind(t, createProvider(createConfigLoader(file, message => warnings.push(message))));
+  assert.deepEqual(await discovery(url), [{ name: 'test/configured-model', vision: false }]);
+  assert.equal(warnings.length, 6);
+  for (const warning of warnings) assert.match(warning, /Invalid reasoning_effort/);
+  const response = await infer(url);
+  assert.equal(response.status, 200);
+  await response.json();
+  assert.equal(target.calls.length, 1);
+  assert.equal(Object.hasOwn(target.calls[0].body, 'reasoning_effort'), false);
+});
+
+for (const [upstreamStatus, stream] of [[400, false], [422, true]]) {
+  test(`reasoning effort rejection HTTP ${upstreamStatus} uses a single upstream POST`, budget, async t => {
+    const target = await upstream(t, (_req, res) => res.writeHead(upstreamStatus).end('rejected'));
+    const file = join(temporaryRoot(t), 'config.json');
+    writeFileSync(file, JSON.stringify({ version: 2, endpoints: [endpoint(target.url, { models: {
+      'configured-model': { enabled: true, stream, reasoning_effort: 'unsupported_value' },
+    } })] }));
+    const url = await bind(t, createProvider(createConfigLoader(file)));
+    const response = await infer(url);
+    assert.deepEqual(await response.clone().json(), {
+      error: { code: 'invalid_request', message: `Invalid inference request (upstream HTTP ${upstreamStatus})`, recoverable: false },
+    });
+    await errorResponse(response, 400, 'invalid_request', false);
+    assert.deepEqual(target.calls.map(({ method, body }) => [method, body.reasoning_effort]), [
+      ['POST', 'unsupported_value'],
+    ]);
+  });
+}

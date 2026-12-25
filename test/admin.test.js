@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bind, fakeKey, profile, upstream } from './helpers/http.js';
+import { bind, fakeKey, infer, input, profile, upstream } from './helpers/http.js';
 import { createProvider } from '../src/provider.js';
 import { createConfigLoader } from '../src/lib/config.js';
 
@@ -225,3 +225,95 @@ test('models enable and set store stream and models list displays it', budget, a
   await env.admin(['models', 'set', 'test/new', '--stream', 'false']);
   assert.equal((await env.admin(listArgs))[0].stream, false);
 });
+
+test('reasoning effort CLI sets, lists, preserves and clears a model setting', budget, async t => {
+  const env = environment(t);
+  writeFileSync(env.file, JSON.stringify({
+    version: 2, endpoints: [{ id: 'test', base_url: 'https://example.test', models: {} }],
+  }));
+  const name = 'test/model';
+  const getModel = async () => (await env.admin(['models', 'list']))[0];
+  await env.admin(['models', 'set', name, '--reasoning-effort', 'custom_1-level']);
+  assert.equal((await getModel()).enabled, false);
+  assert.equal((await getModel()).reasoning_effort, 'custom_1-level');
+
+  await env.admin(['models', 'enable', name, '--unlisted', '--reasoning-effort', 'none']);
+  await env.admin(['models', 'set', name, '--stream', 'true']);
+  assert.equal((await getModel()).enabled, true);
+  assert.equal((await getModel()).reasoning_effort, 'none');
+  const table = await env.run(adminScript, ['models', 'list']);
+  assert.equal(table.code, 0);
+  assert.match(table.stdout, /reasoning_effort/);
+  assert.match(table.stdout, /'none'/);
+
+  await env.admin(['models', 'set', name, '--clear-reasoning-effort']);
+  assert.equal(Object.hasOwn(await getModel(), 'reasoning_effort'), false);
+  const model = JSON.parse(readFileSync(env.file)).endpoints[0].models.model;
+  assert.deepEqual(model, { enabled: true, stream: true });
+
+  await env.admin(['models', 'set', name, '--reasoning-effort', 'a'.repeat(32)]);
+  await env.admin(['models', 'enable', name, '--unlisted']);
+  assert.equal((await getModel()).reasoning_effort, 'a'.repeat(32));
+  await env.admin(['models', 'enable', name, '--unlisted', '--clear-reasoning-effort']);
+  assert.equal(Object.hasOwn(await getModel(), 'reasoning_effort'), false);
+});
+
+test('reasoning effort CLI rejects invalid or conflicting options without writing', budget, async t => {
+  const env = environment(t);
+  writeFileSync(env.file, JSON.stringify({
+    version: 2, endpoints: [{ id: 'test', base_url: 'https://example.test', models: {
+      model: { enabled: true, reasoning_effort: 'none' },
+    } }],
+  }));
+  const before = readFileSync(env.file, 'utf8');
+  for (const value of ['', ' ', 'none\n', 'High', 'a'.repeat(33)]) {
+    const result = await env.admin(['models', 'set', 'test/model', '--reasoning-effort', value], undefined, 1);
+    assert.match(result.error, /Invalid reasoning_effort/);
+    assert.equal(readFileSync(env.file, 'utf8'), before);
+  }
+  for (const [command, flags] of [['set', []], ['enable', ['--unlisted']]]) {
+    const result = await env.admin([
+      'models', command, 'test/model', ...flags, '--reasoning-effort', 'none', '--clear-reasoning-effort',
+    ], undefined, 1);
+    assert.match(result.error, /--reasoning-effort.*--clear-reasoning-effort/);
+    assert.equal(readFileSync(env.file, 'utf8'), before);
+  }
+});
+
+for (const stream of [false, true]) {
+  test(`reasoning effort reaches the upstream and clears on the next request (stream=${stream})`, budget, async t => {
+    const env = environment(t);
+    const target = stream ? await upstream(t, (_req, res) => {
+      const event = data => 'data: ' + JSON.stringify(data) + '\n\n';
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end(event({ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] })
+        + event({ choices: [], usage: { prompt_tokens: 4, completion_tokens: 2 } }) + 'data: [DONE]\n\n');
+    }) : await upstream(t);
+    writeFileSync(env.file, JSON.stringify({
+      version: 2, endpoints: [{ id: 'test', base_url: target.url, models: {
+        primary: { enabled: true, stream }, sibling: { enabled: true, stream },
+      } }],
+    }));
+    const url = await bind(t, createProvider(createConfigLoader(env.file)));
+    async function check(model, effort) {
+      const before = target.calls.length;
+      const res = await infer(url, { ...input, profile: 'test/' + model });
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).ok, true);
+      assert.equal(target.calls.length, before + 1);
+      const { method, body } = target.calls[before];
+      assert.equal(method, 'POST');
+      assert.equal(body.model, model);
+      assert.equal(body.stream, stream ? true : undefined);
+      assert.equal(Object.hasOwn(body, 'reasoning_effort'), effort !== undefined);
+      assert.equal(body.reasoning_effort, effort);
+    }
+
+    await check('primary');
+    await env.admin(['models', 'set', 'test/primary', '--reasoning-effort', 'none']);
+    await check('primary', 'none');
+    await check('sibling');
+    await env.admin(['models', 'set', 'test/primary', '--clear-reasoning-effort']);
+    await check('primary');
+  });
+}

@@ -83,6 +83,7 @@ export function requestBody(modelId, capabilities, request) {
   }
   if (max_tokens !== undefined) body[capabilities.max_tokens_param] = max_tokens;
   if (response_format === 'json' && capabilities.json_mode) body.response_format = { type: 'json_object' };
+  if (capabilities.reasoning_effort !== undefined) body.reasoning_effort = capabilities.reasoning_effort;
   if (capabilities.stream) {
     body.stream = true;
     body.stream_options = { include_usage: true };

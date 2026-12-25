@@ -4,6 +4,15 @@ import {
   addEndpoint, changeModel, listEndpoints, listModels, refreshModels, removeEndpoint, updateEndpoint,
 } from '../src/lib/admin.js';
 
+const modelOptions = {
+  vision: 'string',
+  'json-mode': 'string',
+  stream: 'string',
+  'max-tokens-param': 'string',
+  'reasoning-effort': 'string',
+  'clear-reasoning-effort': 'boolean',
+};
+
 const optionsByCommand = {
   'endpoint list': {},
   'endpoint add': { 'base-url': 'string', 'api-key-stdin': 'boolean' },
@@ -11,8 +20,8 @@ const optionsByCommand = {
   'endpoint remove': {},
   'models refresh': {},
   'models list': { enabled: 'boolean', search: 'string' },
-  'models enable': { vision: 'string', 'json-mode': 'string', stream: 'string', 'max-tokens-param': 'string', unlisted: 'boolean' },
-  'models set': { vision: 'string', 'json-mode': 'string', stream: 'string', 'max-tokens-param': 'string' },
+  'models enable': { ...modelOptions, unlisted: 'boolean' },
+  'models set': modelOptions,
   'models disable': {},
 };
 
@@ -37,6 +46,7 @@ function parseCapabilities(values) {
     }
   }
   if (values['max-tokens-param'] !== undefined) capabilities.max_tokens_param = values['max-tokens-param'];
+  if (values['reasoning-effort'] !== undefined) capabilities.reasoning_effort = values['reasoning-effort'];
   return capabilities;
 }
 
@@ -77,7 +87,9 @@ async function run() {
     case 'endpoint remove': return removeEndpoint(id);
     case 'models refresh': return refreshModels(id);
     case 'models list': return listModels(id, values.enabled, values.search);
-    default: return changeModel(verb, id, parseCapabilities(values), values.unlisted);
+    default: return changeModel(verb, id, parseCapabilities(values), {
+      unlisted: values.unlisted, clearReasoningEffort: values['clear-reasoning-effort'],
+    });
   }
 }
 
