@@ -38,8 +38,8 @@ function environment(t) {
     file: join(dir, 'config.json'),
     cache: join(dir, 'models-cache.json'),
     run,
-    async admin(args, input, expectedCode = 0, nodeArgs) {
-      const result = await run(adminScript, [...args, '--json'], input, nodeArgs);
+    async admin(args, input, expectedCode = 0) {
+      const result = await run(adminScript, [...args, '--json'], input);
       assert.equal(result.code, expectedCode, result.stdout + result.stderr);
       assert.ok(!(result.stdout + result.stderr).includes(fakeKey));
       return JSON.parse(result.stdout);
@@ -100,10 +100,13 @@ test('serializes concurrent writes, recovers a stale lock and requires an origin
   // Widen the read/write race without introducing sleeps into runtime code.
   const delayWrite = ['--import', new URL('./fixtures/delay-config-write.js', import.meta.url).href];
   const results = await Promise.all([
-    env.admin(['models', 'enable', 'test/first', '--unlisted'], undefined, 0, delayWrite),
-    env.admin(['models', 'enable', 'test/second', '--unlisted'], undefined, 0, delayWrite),
+    env.run(adminScript, ['models', 'enable', 'test/first', '--unlisted', '--json'], undefined, delayWrite),
+    env.run(adminScript, ['models', 'enable', 'test/second', '--unlisted', '--json'], undefined, delayWrite),
   ]);
-  assert.equal(results.length, 2);
+  for (const result of results) {
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.match(result.stderr, /^Delayed configuration write$/m);
+  }
   assert.deepEqual((await env.admin(['models', 'list', '--enabled'])).map(model => model.id), ['test/first', 'test/second']);
   const before = readFileSync(env.file, 'utf8');
   assert.match((await env.admin(['endpoint', 'update', 'test', '--base-url', other.url], undefined, 1)).error, /Changing origin/);
@@ -183,7 +186,11 @@ test('upgrade and admin use the same legacy names and retain the first backup', 
   assert.equal(readFileSync(backup, 'utf8'), raw);
   assert.equal(statSync(backup).mode & 0o777, 0o600);
   assert.equal(JSON.parse(readFileSync(env.file)).endpoints.every(endpoint => typeof endpoint.rev === 'string'), true);
-  assert.equal((await env.run(upgradeHook, [])).stdout, '');
+  const migratedConfig = readFileSync(env.file);
+  const repeatedHook = await env.run(upgradeHook, []);
+  assert.equal(repeatedHook.code, 0, repeatedHook.stderr);
+  assert.equal(repeatedHook.stdout, '');
+  assert.deepEqual(readFileSync(env.file), migratedConfig);
   writeFileSync(env.file, raw);
   const firstModel = before.find(model => model.vision);
   await env.admin(['models', 'disable', firstModel.id]);

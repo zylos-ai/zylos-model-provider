@@ -91,10 +91,10 @@ export async function removeEndpoint(id) {
   return withConfigLock(() => {
     const config = configuration();
     const endpoint = findEndpoint(config, id);
-    const cache = readModelCache();
-    if (cache.delete(id)) writeModelCache(cache);
     config.endpoints = config.endpoints.filter(candidate => candidate !== endpoint);
     saveConfiguration(config);
+    const cache = readModelCache();
+    if (cache.delete(id)) writeModelCache(cache);
     return { id, removed: true };
   });
 }
