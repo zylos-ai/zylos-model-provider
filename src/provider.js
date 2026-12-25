@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { collectProfiles, isObject, readConfig } from './lib/config.js';
+import { createConfigLoader, isObject, splitModelId } from './lib/config.js';
 import { inferUpstream, ProviderError, remainingBudget, requestBody } from './lib/upstream.js';
 
 const HOST = '127.0.0.1';
@@ -39,36 +39,44 @@ function send(res, status, body, headers) {
   res.end(JSON.stringify(body));
 }
 
-export function createProvider(config) {
-  const profiles = collectProfiles(config, message => console.warn(`[model-provider] ${message}`));
-  const info = {
-    protocol: 1,
-    infer: { batch: true, profiles: Array.from(profiles.values(), ({ name, vision }) => ({ name, vision })) },
-  };
+export function createProvider(loadConfig) {
   return createServer(async (req, res) => {
-    if (req.method === 'GET' && req.url === '/v1/info') return send(res, 200, info);
+    if (req.method === 'GET' && req.url === '/v1/info') {
+      const { enabled, endpoints } = loadConfig();
+      const profiles = [];
+      if (enabled) {
+        for (const endpoint of endpoints.values()) {
+          for (const [id, model] of endpoint.models) {
+            if (model.enabled) profiles.push({ name: `${endpoint.id}/${id}`, vision: model.vision });
+          }
+        }
+      }
+      return send(res, 200, { protocol: 1, infer: { batch: true, profiles } });
+    }
     if (req.method !== 'POST' || req.url !== '/v1/infer') {
       return send(res, 404, { error: { code: 'invalid_request', message: 'Route not found', recoverable: false } });
     }
 
     const started = performance.now();
+    const snapshot = loadConfig();
     const disconnect = new AbortController();
     res.once('close', () => disconnect.abort());
     const observation = { profile: null, status: null, usage: null };
     let timer;
     try {
       const request = await readRequest(req);
-      if (profiles.size === 0) throw new ProviderError('provider_not_configured');
-      const profile = profiles.get(request.profile);
-      if (!profile) throw new ProviderError('profile_not_found');
-      observation.profile = profile.name;
-      const body = requestBody(profile, request);
+      const [endpointId, modelId] = splitModelId(request.profile);
+      const endpoint = snapshot.enabled ? snapshot.endpoints.get(endpointId) : undefined;
+      const model = endpoint?.models.get(modelId);
+      if (!model?.enabled) throw new ProviderError('profile_not_found');
+      observation.profile = request.profile;
+      const body = requestBody(modelId, model, request);
       const timeout = new AbortController();
       const budget = remainingBudget(request);
       timer = setTimeout(() => timeout.abort(new ProviderError('provider_timeout')), budget);
       const signal = AbortSignal.any([disconnect.signal, timeout.signal]);
       signal.throwIfAborted();
-      const result = await inferUpstream(profile, body, signal, observation);
+      const result = await inferUpstream(endpoint, body, signal, observation);
       observation.usage = result.usage;
       send(res, 200, result);
     } catch (error) {
@@ -87,15 +95,9 @@ export function createProvider(config) {
 }
 
 export function start() {
-  let config;
-  try {
-    config = readConfig();
-  } catch {
-    console.warn('[model-provider] Could not read configuration');
-    config = { profiles: [] };
-  }
-  if (config?.enabled === false) return;
-  const server = createProvider(config);
+  const loadConfig = createConfigLoader(undefined, message => console.warn(`[model-provider] ${message}`));
+  if (!loadConfig().enabled) return;
+  const server = createProvider(loadConfig);
   server.on('error', error => {
     console.error(`[model-provider] Could not listen on ${HOST}:${PORT} (${error.code ?? 'listen failed'})`);
     process.exitCode = 1;

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 
 export const fakeKey = 'test-only-upstream-key';
 export const probe = 'private-upstream-content';
-export const input = { profile: 'test', system: 'Give an answer.', timeout_ms: 2000 };
+export const input = { profile: 'test/configured-model', system: 'Give an answer.', timeout_ms: 2000 };
 export const success = {
   model: 'returned-model',
   choices: [{ message: { content: 'answer' }, finish_reason: 'stop' }],
@@ -57,4 +57,14 @@ export async function errorResponse(response, status, code, recoverable) {
   assert.ok(error.message.length > 0);
   assert.ok(!error.message.includes(probe));
   assert.ok(!error.message.includes(fakeKey));
+}
+
+export function endpoint(url, overrides = {}) {
+  return {
+    id: 'test',
+    base_url: `${url}/v1/`,
+    api_key: fakeKey,
+    models: { 'configured-model': { enabled: true, vision: true } },
+    ...overrides,
+  };
 }

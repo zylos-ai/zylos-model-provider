@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, openSync, closeSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { CONFIG_PATH, DATA_DIR, collectProfiles, isObject, readConfig, validateProfile } from '../src/lib/config.js';
+import { collectProfiles, isObject, prepareDirectory, readConfig, validateProfile, writeConfig } from '../src/lib/config.js';
+
+function prepareConfigDirectory() {
+  if (prepareDirectory()) console.info('[configure] Restricted the component directory to mode 0700');
+}
 
 function updateConfig(config, values) {
   if (!isObject(config) || !Array.isArray(config.profiles) || !isObject(values)) {
@@ -34,40 +35,16 @@ function updateConfig(config, values) {
   return updated;
 }
 
-function prepareDirectory() {
-  mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-  if ((statSync(DATA_DIR).mode & 0o077) !== 0) {
-    chmodSync(DATA_DIR, 0o700);
-    console.info('[configure] Restricted the component directory to mode 0700');
-  }
-}
-
-function writeConfig(config) {
-  const temporary = join(DATA_DIR, `config.${randomUUID()}.tmp`);
-  const fd = openSync(temporary, 'wx', 0o600);
-  try {
-    try {
-      writeFileSync(fd, JSON.stringify(config, null, 2) + '\n');
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(temporary, CONFIG_PATH);
-  } catch (error) {
-    unlinkSync(temporary);
-    throw error;
-  }
-}
-
 try {
   let input = '';
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) input += chunk;
   const values = JSON.parse(input);
   if (isObject(values) && Object.keys(values).length === 0) {
-    prepareDirectory();
+    prepareConfigDirectory();
   } else {
     const config = updateConfig(readConfig(), values);
-    prepareDirectory();
+    prepareConfigDirectory();
     writeConfig(config);
     console.info('[configure] Saved provider configuration');
   }

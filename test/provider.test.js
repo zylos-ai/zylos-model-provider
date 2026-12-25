@@ -4,14 +4,15 @@
 // ephemeral loopback port and every profile uses a fake upstream and key.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { validateConfig } from '../src/lib/config.js';
 import { createProvider } from '../src/provider.js';
-import { bind, errorResponse, fakeKey, infer, input, probe, profile, success, upstream } from './helpers/http.js';
+import { bind, errorResponse, fakeKey, infer, input, probe, endpoint, success, upstream } from './helpers/http.js';
 
 const options = { timeout: 7000 };
 
 test('converts ordered text and image messages and returns provider usage', options, async t => {
   const target = await upstream(t);
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   const response = await infer(url, {
     ...input,
     messages: [
@@ -56,15 +57,15 @@ test('converts ordered text and image messages and returns provider usage', opti
 
 test('applies only the opted-in JSON format and selected token cap', options, async t => {
   const target = await upstream(t);
-  const url = await bind(t, createProvider({ profiles: [
-    profile(target.url, { api_key: undefined }),
-    profile(target.url, { name: 'opt-in', json_mode: true, max_tokens_param: 'max_completion_tokens' }),
-  ] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [
+    endpoint(target.url, { api_key: undefined }),
+    endpoint(target.url, { id: 'opt-in', models: { 'configured-model': { enabled: true, json_mode: true, max_tokens_param: 'max_completion_tokens' } } }),
+  ] })));
   const messages = [{ role: 'user', content: [{ type: 'text', text: 'Say hello' }] }];
   for (const [name, request, fields] of [
-    ['opt-in', { response_format: 'json', max_tokens: 9 }, { response_format: { type: 'json_object' }, max_completion_tokens: 9 }],
-    ['opt-in', { response_format: 'text' }, {}],
-    ['test', {}, {}],
+    ['opt-in/configured-model', { response_format: 'json', max_tokens: 9 }, { response_format: { type: 'json_object' }, max_completion_tokens: 9 }],
+    ['opt-in/configured-model', { response_format: 'text' }, {}],
+    ['test/configured-model', {}, {}],
   ]) {
     const before = target.calls.length;
     const response = await infer(url, { ...input, profile: name, messages, ...request });
@@ -79,16 +80,16 @@ test('applies only the opted-in JSON format and selected token cap', options, as
 });
 
 test('discovery exposes only profile name and vision', options, async t => {
-  const url = await bind(t, createProvider({ profiles: [profile('http://127.0.0.1')] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint('http://127.0.0.1')] })));
   const response = await fetch(`${url}/v1/info`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { protocol: 1, infer: { batch: true, profiles: [{ name: 'test', vision: true }] } });
+  assert.deepEqual(await response.json(), { protocol: 1, infer: { batch: true, profiles: [{ name: 'test/configured-model', vision: true }] } });
 });
 
 test('returns empty or truncated text and falls back to the configured model', options, async t => {
   let body;
   const target = await upstream(t, (_req, res) => res.end(JSON.stringify(body)));
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   for (const [model, content, reason] of [
     [undefined, '', 'stop'], [73, 'partial', 'length'],
     ['returned-model', null, 'length'], ['returned-model', undefined, 'length'],
@@ -106,14 +107,14 @@ test('returns empty or truncated text and falls back to the configured model', o
 test('rejects null text when the upstream finishes normally', options, async t => {
   const body = { ...success, choices: [{ message: { content: null }, finish_reason: 'stop' }] };
   const target = await upstream(t, (_req, res) => res.end(JSON.stringify(body)));
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   await errorResponse(await infer(url), 502, 'provider_error', true);
 });
 
 test('rejects unusable completions and invalid or absent usage', options, async t => {
   let body;
   const target = await upstream(t, (_req, res) => res.end(body));
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   const makeChoice = (message, finish_reason = 'stop') => ({ choices: [{ message, finish_reason }] });
   for (const patch of [
     { choices: undefined }, { choices: [] },
@@ -142,7 +143,7 @@ test('maps upstream HTTP statuses without relaying bodies or retrying', options,
     res.statusCode = status;
     res.end(body);
   });
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   for (const [upstreamStatus, expectedStatus, code, recoverable, payload] of [
     [401, 502, 'provider_auth_failed', false, JSON.stringify({ error: { message: probe } })],
     [401, 502, 'provider_auth_failed', false, ''],
@@ -170,7 +171,7 @@ test('distinguishes hard quota limits from rate limiting and forwards integer re
     if (value !== undefined) res.setHeader('Retry-After', value);
     res.end(body);
   });
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   for (const [header, payload, forwarded] of [
     ['7', `<html>${probe}</html>`, '7'], ['0', '', '0'],
     ['Wed, 21 Oct 2015 07:28:00 GMT', '', null],
@@ -204,7 +205,7 @@ test('rejects upstream redirects without making a request to the destination', o
   const target = await upstream(t, (_req, res) => {
     res.writeHead(status, { Location: destination.url }).end(probe);
   });
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   for (const code of [302, 307]) {
     status = code;
     await errorResponse(await infer(url), 502, 'provider_error', true);
@@ -216,21 +217,21 @@ test('rejects upstream redirects without making a request to the destination', o
 test('maps a refused loopback connection to an unreachable provider', options, async t => {
   const target = await upstream(t);
   await new Promise((resolve, reject) => target.server.close(error => error ? reject(error) : resolve()));
-  const url = await bind(t, createProvider({ profiles: [profile(target.url)] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [endpoint(target.url)] })));
   await errorResponse(await infer(url), 502, 'provider_unreachable', true);
 });
 
 test('rejects unsupported requests and oversized bodies before any upstream call', options, async t => {
   const target = await upstream(t);
-  const url = await bind(t, createProvider({ profiles: [
-    profile(target.url), profile(target.url, { name: 'text-only', vision: false }),
-  ] }));
+  const url = await bind(t, createProvider(() => validateConfig({ version: 2, endpoints: [
+    endpoint(target.url), endpoint(target.url, { id: 'text-only', models: { 'configured-model': { enabled: true } } }),
+  ] })));
   await errorResponse(await infer(url, { ...input, profile: 'missing' }), 404, 'profile_not_found', false);
   const content = [{ type: 'image_base64', media_type: 'image/png', data: 'YWJj' }];
   for (const patch of [
     { messages: [{ role: 'tool', content: 'answer' }] },
     { messages: [{ role: 'assistant', content }] },
-    { profile: 'text-only', messages: [{ role: 'user', content }] },
+    { profile: 'text-only/configured-model', messages: [{ role: 'user', content }] },
     { system: undefined },
     { system: undefined, messages: [] },
   ]) {

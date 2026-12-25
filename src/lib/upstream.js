@@ -51,13 +51,13 @@ function invalid() {
   throw new ProviderError('invalid_request');
 }
 
-export function requestBody(profile, request) {
+export function requestBody(modelId, capabilities, request) {
   const { system, messages, response_format, max_tokens } = request;
   if (system !== undefined && typeof system !== 'string') invalid();
   if (messages !== undefined && !Array.isArray(messages)) invalid();
   if (!system && !messages?.length) invalid();
 
-  const body = { model: profile.model, messages: [] };
+  const body = { model: modelId, messages: [] };
   if (system !== undefined) body.messages.push({ role: 'system', content: system });
   for (const message of messages ?? []) {
     if (!isObject(message) || !['user', 'assistant'].includes(message.role)) invalid();
@@ -71,7 +71,7 @@ export function requestBody(profile, request) {
       if (block?.type === 'text' && typeof block.text === 'string') {
         return { type: 'text', text: block.text };
       }
-      if (block?.type === 'image_base64' && role === 'user' && profile.vision
+      if (block?.type === 'image_base64' && role === 'user' && capabilities.vision
         && typeof block.media_type === 'string' && typeof block.data === 'string') {
         return { type: 'image_url', image_url: { url: `data:${block.media_type};base64,${block.data}` } };
       }
@@ -79,8 +79,8 @@ export function requestBody(profile, request) {
     });
     body.messages.push({ role, content: blocks });
   }
-  if (max_tokens !== undefined) body[profile.max_tokens_param] = max_tokens;
-  if (response_format === 'json' && profile.json_mode) body.response_format = { type: 'json_object' };
+  if (max_tokens !== undefined) body[capabilities.max_tokens_param] = max_tokens;
+  if (response_format === 'json' && capabilities.json_mode) body.response_format = { type: 'json_object' };
   return body;
 }
 
@@ -94,7 +94,7 @@ export function remainingBudget({ deadline_ms, timeout_ms }, now = Date.now()) {
   return Math.min(60_000, Math.ceil(timeout_ms));
 }
 
-function resultFrom(data, profile, status) {
+function resultFrom(data, modelId, status) {
   const fail = message => { throw new ProviderError('provider_error', message, status); };
   if (!Array.isArray(data?.choices) || data.choices.length === 0) fail('Upstream returned no choices');
   const { message, finish_reason: reason } = data.choices[0] ?? {};
@@ -110,7 +110,7 @@ function resultFrom(data, profile, status) {
   if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0) {
     fail('Upstream returned invalid token usage');
   }
-  const backend = typeof data.model === 'string' && data.model.length > 0 ? data.model : profile.model;
+  const backend = typeof data.model === 'string' && data.model.length > 0 ? data.model : modelId;
   return { ok: true, text, backend, usage: { input_tokens: input, output_tokens: output } };
 }
 
@@ -123,12 +123,12 @@ async function readJson(response, signal) {
   }
 }
 
-export async function inferUpstream(profile, body, signal, observation) {
+export async function inferUpstream(endpoint, body, signal, observation) {
   const headers = { 'Content-Type': 'application/json' };
-  if (profile.api_key) headers.Authorization = `Bearer ${profile.api_key}`;
+  if (endpoint.api_key) headers.Authorization = `Bearer ${endpoint.api_key}`;
   let response;
   try {
-    response = await fetch(`${profile.base_url}/chat/completions`, {
+    response = await fetch(`${endpoint.base_url}/chat/completions`, {
       method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual', signal,
     });
   } catch {
@@ -150,7 +150,7 @@ export async function inferUpstream(profile, body, signal, observation) {
     const code = statusCodes[status] ?? 'provider_error';
     let message;
     if (status >= 300 && status < 400) message = 'Upstream redirect was rejected';
-    if (status === 404) message = 'Upstream model or path was not found. Check the profile configuration';
+    if (status === 404) message = 'Upstream model or path was not found. Check the endpoint and model configuration';
     throw new ProviderError(code, message, status);
   }
   let data;
@@ -160,5 +160,5 @@ export async function inferUpstream(profile, body, signal, observation) {
     signal.throwIfAborted();
     throw new ProviderError('provider_error', 'Upstream returned invalid JSON', status);
   }
-  return resultFrom(data, profile, status);
+  return resultFrom(data, body.model, status);
 }
