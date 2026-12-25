@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-25
 
 ### Added
 
@@ -17,6 +17,7 @@
   resolve, and missing or disabled models return `profile_not_found`.
 - Reload the configuration between requests. The service can read legacy
   profiles and derive their new model names before an upgrade writes v2.
+- Breaking: replace the install inputs `MODEL_PROVIDER_PROFILE`, `MODEL_PROVIDER_MODEL` and `MODEL_PROVIDER_VISION` with `MODEL_PROVIDER_ENDPOINT`. `MODEL_PROVIDER_BASE_URL` and `MODEL_PROVIDER_API_KEY` are unchanged.
 
 ## [0.1.1] - 2026-12-25
 
