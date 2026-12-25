@@ -1,5 +1,7 @@
 import { isObject } from './config.js';
 
+const MAX_STREAM_BYTES = 16 * 1024 * 1024;
+
 const errors = {
   invalid_request: [400, false, 'Invalid inference request'],
   unsupported_format: [415, false, 'Unsupported input format'],
@@ -81,6 +83,10 @@ export function requestBody(modelId, capabilities, request) {
   }
   if (max_tokens !== undefined) body[capabilities.max_tokens_param] = max_tokens;
   if (response_format === 'json' && capabilities.json_mode) body.response_format = { type: 'json_object' };
+  if (capabilities.stream) {
+    body.stream = true;
+    body.stream_options = { include_usage: true };
+  }
   return body;
 }
 
@@ -107,11 +113,133 @@ function resultFrom(data, modelId, status) {
   const text = reason === 'length' && content == null ? '' : content;
   if (typeof text !== 'string') fail('Upstream returned no text');
   const { prompt_tokens: input, completion_tokens: output } = data.usage ?? {};
-  if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0) {
-    fail('Upstream returned invalid token usage');
-  }
+  if (!validUsage(data.usage)) fail('Upstream returned invalid token usage');
+  const usage = { input_tokens: input, output_tokens: output };
+  const cached = data.usage.prompt_tokens_details?.cached_tokens;
+  if (Number.isSafeInteger(cached) && cached >= 0 && cached <= input) usage.cached_input_tokens = cached;
   const backend = typeof data.model === 'string' && data.model.length > 0 ? data.model : modelId;
-  return { ok: true, text, backend, usage: { input_tokens: input, output_tokens: output } };
+  return { ok: true, text, backend, usage };
+}
+
+function validUsage(usage) {
+  const { prompt_tokens: input, completion_tokens: output } = usage ?? {};
+  return Number.isSafeInteger(input) && input >= 0 && Number.isSafeInteger(output) && output >= 0;
+}
+
+function streamFailure(response, message) {
+  return new ProviderError('provider_error', message, response.status);
+}
+
+function assembleStream(response) {
+  const message = {};
+  const choice = { message };
+  const result = { choices: [choice] };
+  const content = [];
+  let eventType = '';
+  let data = [];
+
+  function addLine(line) {
+    if (line !== '') {
+      const colon = line.indexOf(':');
+      const field = colon === -1 ? line : line.slice(0, colon);
+      const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '');
+      if (field === 'event') eventType = value;
+      if (field === 'data') data.push(value);
+      return false;
+    }
+
+    const type = eventType;
+    const payload = data.join('\n');
+    eventType = '';
+    data = [];
+    if (type === 'error') throw streamFailure(response, 'Upstream reported a stream error');
+    if (payload === '' || type === 'ping' || type === 'heartbeat') return false;
+    if (payload === '[DONE]') return true;
+
+    let chunk;
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      throw streamFailure(response, 'Upstream returned an invalid stream event');
+    }
+    if (!isObject(chunk) || (chunk.choices !== undefined && !Array.isArray(chunk.choices))) {
+      throw streamFailure(response, 'Upstream returned an invalid stream event');
+    }
+    if (Object.hasOwn(chunk, 'error')) throw streamFailure(response, 'Upstream reported a stream error');
+    if (typeof chunk.model === 'string' && chunk.model) result.model = chunk.model;
+    if (validUsage(chunk.usage)) result.usage = chunk.usage;
+
+    const first = chunk.choices?.find(entry => entry?.index === 0);
+    if (!first) return false;
+    const { delta, finish_reason: reason } = first;
+    if (typeof delta?.content === 'string') {
+      content.push(delta.content);
+    }
+    if (typeof delta?.refusal === 'string' && delta.refusal) message.refusal = delta.refusal;
+    if (Array.isArray(delta?.tool_calls) && delta.tool_calls.length) message.tool_calls = delta.tool_calls;
+    if (typeof reason === 'string' && reason) choice.finish_reason = reason;
+    return false;
+  }
+
+  return {
+    addLine,
+    result() {
+      if (!choice.finish_reason) throw streamFailure(response, 'Upstream returned an incomplete stream');
+      if (content.length) message.content = content.join('');
+      return result;
+    },
+  };
+}
+
+export async function readStream(response, signal, maxBytes = MAX_STREAM_BYTES) {
+  if (!response.body) throw streamFailure(response, 'Upstream returned no stream');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const assembly = assembleStream(response);
+  const line = [];
+  let bytes = 0;
+  let skipLF = false;
+  try {
+    while (true) {
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch {
+        // A transport failure can stand in for EOF. Aborts and parser failures cannot.
+        signal.throwIfAborted();
+        break;
+      }
+      signal.throwIfAborted();
+      if (chunk.done) break;
+
+      bytes += chunk.value.byteLength;
+      if (bytes > maxBytes) throw streamFailure(response, 'Upstream stream exceeded the size limit');
+      const text = decoder.decode(chunk.value, { stream: true });
+      let offset = 0;
+      for (const match of text.matchAll(/[\r\n]/g)) {
+        const index = match.index;
+        if (skipLF && index === offset && match[0] === '\n') {
+          skipLF = false;
+          offset = index + 1;
+          continue;
+        }
+        if (index > offset) line.push(text.slice(offset, index));
+        if (assembly.addLine(line.join(''))) return assembly.result();
+        line.length = 0;
+        skipLF = match[0] === '\r';
+        offset = index + 1;
+      }
+      if (offset < text.length) {
+        line.push(text.slice(offset));
+        skipLF = false;
+      }
+    }
+    // An event without a terminating blank line does not dispatch.
+    return assembly.result();
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 async function readJson(response, signal) {
@@ -161,6 +289,10 @@ export async function inferUpstream(endpoint, body, signal, observation) {
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     throw upstreamFailure(status);
+  }
+  const contentType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
+  if (body.stream && contentType === 'text/event-stream') {
+    return resultFrom(await readStream(response, signal), body.model, status);
   }
   let data;
   try {

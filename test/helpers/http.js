@@ -30,7 +30,8 @@ export async function upstream(t, handler = (_req, res) => res.end(JSON.stringif
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const { url, method, headers } = req;
-    calls.push({ url, method, headers, body: chunks.length ? JSON.parse(Buffer.concat(chunks)) : null });
+    const rawBody = Buffer.concat(chunks).toString('utf8');
+    calls.push({ url, method, headers, rawBody, body: rawBody ? JSON.parse(rawBody) : null });
     handler(req, res);
   });
   const url = await bind(t, server);

@@ -114,13 +114,15 @@ export function splitModelId(name) {
 function validateModel(model) {
   if (!isObject(model) || (model.enabled !== undefined && typeof model.enabled !== 'boolean')
     || (model.vision !== undefined && typeof model.vision !== 'boolean')
-    || (model.json_mode !== undefined && typeof model.json_mode !== 'boolean')) {
+    || (model.json_mode !== undefined && typeof model.json_mode !== 'boolean')
+    || (model.stream !== undefined && typeof model.stream !== 'boolean')) {
     throw new Error('Invalid model settings');
   }
   return {
     enabled: model.enabled ?? false,
     vision: model.vision ?? false,
     json_mode: model.json_mode ?? false,
+    stream: model.stream ?? false,
     max_tokens_param: validateMaxTokensParam(model.max_tokens_param),
   };
 }
