@@ -1,5 +1,6 @@
 // Covers file loading, endpoint validation, live routing, and legacy migration.
 // Run for changes to provider configuration or request snapshot handling.
+// Skip for documentation-only changes or changes limited to the management CLI.
 // Each case uses temporary data, ephemeral loopback sockets, and fake keys.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
