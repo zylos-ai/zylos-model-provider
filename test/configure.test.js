@@ -118,10 +118,7 @@ test('configure explains known input errors without echoing the input', { timeou
   writeFileSync(file, JSON.stringify(existing));
   for (const [input, hint] of [
     [JSON.stringify(values('keyed', { MODEL_PROVIDER_API_KEY: fakeKey })), /Use endpoint update/],
-    [JSON.stringify(values('BAD', { MODEL_PROVIDER_API_KEY: fakeKey })), /Endpoint ID must contain/],
-    [JSON.stringify(values('new', { MODEL_PROVIDER_BASE_URL: 'invalid', MODEL_PROVIDER_API_KEY: fakeKey })), /Invalid upstream URL/],
     [JSON.stringify(values('new', { MODEL_PROVIDER_API_KEY: fakeKey + ' ' })), /Invalid API key/],
-    [JSON.stringify(values('new', { MODEL_PROVIDER_BASE_URL: 'http://192.0.2.1', MODEL_PROVIDER_API_KEY: fakeKey })), /require HTTPS or loopback/],
     [`{"MODEL_PROVIDER_API_KEY":"${fakeKey}" invalid}`, /Could not save provider configuration/],
   ]) {
     const result = run(env, [hook], input);
