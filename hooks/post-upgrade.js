@@ -10,7 +10,7 @@ try {
     for (const { name, endpoint } of migrated.conflicts) {
       console.warn(`Capability conflict for ${JSON.stringify(name)} moved to endpoint ${endpoint}`);
     }
-    console.info(`Rollback requires restoring ${BACKUP_PATH} to ${CONFIG_PATH} and reinstalling version 0.1.0. Keep both files private.`);
+    console.info(`Rollback requires restoring ${BACKUP_PATH} to ${CONFIG_PATH} and reinstalling a 0.1.x version (0.1.0 or 0.1.1). Keep both files private.`);
   }
 } catch {
   console.error('[post-upgrade] Could not migrate configuration. Check the configuration and backup file. The service can read valid legacy configuration in memory.');
