@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR, isObject, validateUpstream, writeConfig } from './config.js';
-import { fetchUpstream, upstreamFailure } from './upstream.js';
+import { fetchUpstream } from './upstream.js';
 
 const CACHE_PATH = join(DATA_DIR, 'models-cache.json');
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -20,7 +20,13 @@ export async function fetchModels(endpoint, timeoutMs = 10_000) {
       if (response.status === 404 || response.status === 405) {
         throw new Error('Upstream does not expose /models. Use --unlisted when enabling a known model.');
       }
-      throw upstreamFailure(response.status);
+      if (response.status >= 300 && response.status < 400) {
+        throw new Error('Upstream redirect was rejected');
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(`Upstream rejected the API key (HTTP ${response.status})`);
+      }
+      throw new Error(`Failed to fetch upstream model list (HTTP ${response.status})`);
     }
 
     const chunks = [];

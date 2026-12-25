@@ -89,6 +89,17 @@ test('manages listed and unlisted models and keeps the cache after a failed refr
   assert.match(invalid.stderr, /Configuration file is not valid JSON/);
 });
 
+test('rejects invalid model settings without changing the configuration', budget, async t => {
+  const env = environment(t);
+  writeFileSync(env.file, JSON.stringify({
+    version: 2,
+    endpoints: [{ id: 'test', base_url: 'http://127.0.0.1', models: {} }],
+  }));
+  const before = readFileSync(env.file);
+  await env.admin(['models', 'enable', 'test/x', '--unlisted', '--max-tokens-param', 'bogus'], undefined, 1);
+  assert.deepEqual(readFileSync(env.file), before);
+});
+
 test('serializes concurrent writes, recovers a stale lock and requires an origin-change key decision', budget, async t => {
   const env = environment(t);
   const target = await upstream(t, (_req, res) => res.end('{"data":[]}'));

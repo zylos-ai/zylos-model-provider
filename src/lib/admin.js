@@ -7,7 +7,11 @@ import { fetchModels, getCachedModels, readModelCache, validModelId, writeModelC
 
 function configuration() {
   const raw = readConfig();
-  return raw?.version === 2 ? raw : convertLegacyConfig(raw).config;
+  if (raw?.version === 2) {
+    validateConfig(raw);
+    return raw;
+  }
+  return convertLegacyConfig(raw).config;
 }
 
 function saveConfiguration(config) {

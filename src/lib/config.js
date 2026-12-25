@@ -101,7 +101,7 @@ export function collectProfiles(config, onInvalid = () => {}) {
 }
 
 export function validEndpointId(id) {
-  return typeof id === 'string' && id.length >= 1 && id.length <= 32 && !/[^a-z0-9-]/.test(id);
+  return typeof id === 'string' && /^[a-z0-9-]{1,32}$/.test(id);
 }
 
 export function splitModelId(name) {
